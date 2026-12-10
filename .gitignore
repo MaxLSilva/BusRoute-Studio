@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ferramentas locais (cache de tiles, descargas)
+_msrc/
+*.pbf.zip
+
+# saidas locais
+exports/dist/
