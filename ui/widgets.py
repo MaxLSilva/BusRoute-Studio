@@ -1,6 +1,7 @@
 """Widgets desenhados para o tema escuro (sem ttk)."""
 from __future__ import annotations
 
+import time
 import tkinter as tk
 
 from . import theme as T
@@ -15,8 +16,9 @@ class ScrollFrame(tk.Frame):
         self._bg = bg
         self.canvas = tk.Canvas(self, bg=bg, highlightthickness=0, bd=0, width=width)
         self.canvas.pack(side="left", fill="both", expand=True)
-        self.bar = tk.Canvas(self, bg=bg, highlightthickness=0, bd=0, width=5)
+        self.bar = tk.Canvas(self, bg=bg, highlightthickness=0, bd=0, width=4)
         self.bar.pack(side="right", fill="y")
+        self._bar_on = True
         self.inner = tk.Frame(self.canvas, bg=bg)
         self._win = self.canvas.create_window(0, 0, window=self.inner, anchor="nw")
         if height:
@@ -44,12 +46,22 @@ class ScrollFrame(tk.Frame):
     def _paint_thumb(self, need, view):
         self.bar.delete("all")
         if need <= view or view <= 1:
-            return                       # cabe: sem barra
+            # Cabe: a barra desaparece por completo (largura 0), sem deixar
+            # uma faixa vazia de 4 px a roubar espaco ao conteudo.
+            if self._bar_on:
+                self._bar_on = False
+                self.bar.configure(width=0)
+            return
+        if not self._bar_on:
+            self._bar_on = True
+            self.bar.configure(width=4)
         first, last = self.canvas.yview()
         y0, y1 = first * view + 2, last * view - 2
         if y1 - y0 < 18:
             y1 = y0 + 18
-        self.bar.create_rectangle(1, y0, 4, y1, fill=T.mix(self._bg, "#ffffff", 0.22), outline="")
+        # Tom tirado do tema: a barra nao pode ser uma cor fixa no claro/escuro.
+        cor = T.mix(self._bg, T.MUTED, 0.55)
+        T.round_rect(self.bar, 0, y0, 4, y1, 2, fill=cor, outline="")
 
     def scroll(self, units):
         self.canvas.yview_scroll(units, "units")
@@ -116,6 +128,7 @@ class RBtn(tk.Canvas):
         self._t = 0.0            # 0 = repouso, 1 = hover (transicao animada)
         self._target = 0.0
         self._anim = None
+        self._focus = False      # foco do teclado: anel de 1 px em T.AMBER2
         w = width or (T.measure(self._font, text) + padx * 2 + (18 if anchor_icon else 0))
         self._base_w = w
         self.configure(width=w, height=height)
@@ -124,13 +137,29 @@ class RBtn(tk.Canvas):
         self.bind("<Button-1>", lambda e: self._set("press"))
         self.bind("<ButtonRelease-1>", self._release)
         self.bind("<Configure>", lambda e: self._draw())
-        self.configure(cursor="hand2")
+        self.bind("<FocusIn>", lambda e: self._set_focus(True))
+        self.bind("<FocusOut>", lambda e: self._set_focus(False))
+        self.bind("<Return>", lambda e: self._invoke())
+        self.bind("<space>", lambda e: self._invoke())
+        self.configure(cursor="hand2", takefocus=1)
         self._draw()
 
     def _set(self, st):
+        if not self._enabled and st != "normal":
+            return                     # desactivado nao reage ao rato
         self._state_ = st
         self._target = 1.0 if st == "hover" else 0.0
         self._animar()
+
+    def _set_focus(self, valor):
+        self._focus = bool(valor)
+        self._draw()
+
+    def _invoke(self):
+        """Enter/espaco: o mesmo que largar o rato com o botao activo."""
+        if self._enabled and self._cmd:
+            self._cmd()
+        return "break"
 
     def _animar(self):
         """Leva o brilho do hover de onde esta ate ao alvo em passos suaves.
@@ -197,6 +226,18 @@ class RBtn(tk.Canvas):
             return                     # nada mudou: nao repinta
         self._enabled = enabled
         self.configure(cursor="hand2" if enabled else "arrow")
+        if not enabled:
+            # Um botao que e desactivado a meio do hover nao pode voltar
+            # "aceso" quando for reactivado.
+            if self._anim is not None:
+                try:
+                    self.after_cancel(self._anim)
+                except tk.TclError:
+                    pass
+                self._anim = None
+            self._state_ = "normal"
+            self._target = 0.0
+            self._t = 0.0
         self._draw()
 
     def _draw(self):
@@ -212,14 +253,19 @@ class RBtn(tk.Canvas):
             return
         fill = self._fill
         if not self._enabled:
-            fill = T.mix(self._fill, T.PANEL, 0.62)
+            # Desactivado continua legivel: o fundo aproxima-se da superficie
+            # e o texto afasta-se do acento vivo, mas nao desaparece.
+            fill = T.mix(self._fill, T.PANEL2, 0.86)
         elif self._state_ == "press":
             fill = T.darken(self._fill, 0.14)
         else:
             fill = T.mix(self._fill, self._hover, self._t)
+        border = self._border
+        if border and not self._enabled:
+            border = T.mix(border, T.PANEL2, 0.6)
         r = min(self._radius, h // 2)
-        if self._border:
-            T.round_rect(self, 0.5, 0.5, w - 0.5, h - 0.5, r, fill=self._border, outline="")
+        if border:
+            T.round_rect(self, 0.5, 0.5, w - 0.5, h - 0.5, r, fill=border, outline="")
             T.round_rect(self, 1.5, 1.5, w - 1.5, h - 1.5, r - 1, fill=fill, outline="")
         else:
             T.round_rect(self, 0.5, 0.5, w - 0.5, h - 0.5, r, fill=fill, outline="")
@@ -227,7 +273,10 @@ class RBtn(tk.Canvas):
         T.round_rect(self, 1.5, 1.2, w - 1.5, h * 0.52, r - 1,
                      fill=T.lighten(fill, 0.06), outline="")
         T.round_rect(self, 1.5, h * 0.5, w - 1.5, h - 1.5, r - 1, fill=fill, outline="")
-        fg = self._fg if self._enabled else T.mix(self._fg, fill, 0.55)
+        if self._focus and self._enabled:
+            T.round_rect(self, 1.5, 1.5, w - 1.5, h - 1.5, max(2, r - 1),
+                         fill="", outline=T.AMBER2, width=1)
+        fg = self._fg if self._enabled else T.mix(self._fg, T.MUTED, 0.9)
         self.create_text(w / 2, h / 2 + 0.5, text=self._text, fill=fg, font=self._font)
 
 
@@ -236,7 +285,8 @@ class Pill(RBtn):
         kw.setdefault("height", 34)
         kw.setdefault("radius", 17)
         kw.setdefault("font", T.font(9.5, "bold"))
-        kw.setdefault("padx", 14)
+        # 16 px de cada lado: com 14 o texto colava ao canto arredondado.
+        kw.setdefault("padx", 16)
         kw.setdefault("fill", T.RAISE)
         kw.setdefault("hover", T.LINE2)
         kw.setdefault("fg", T.MUTED)
@@ -258,17 +308,26 @@ def card(master, bg=None, line=None, pad=0):
 class Segmented(tk.Canvas):
     def __init__(self, master, options, value=None, command=None, height=36, bg=None, font=None):
         bg = bg or master.cget("bg")
-        super().__init__(master, bg=bg, highlightthickness=0, bd=0, height=height, width=10)
+        self._font = font or T.font(9.5, "bold")
+        # Todas as opcoes ficam com a largura da mais larga: sem isto os
+        # segmentos tremem de largura ao trocar de vista.
+        self._seg_w = max(T.measure(self._font, label) for _, label in options) + 24
+        super().__init__(master, bg=bg, highlightthickness=0, bd=0, height=height,
+                         width=max(10, self._seg_w * len(options) + 2))
         self.options = options  # [(key, label)]
         self.value = value or options[0][0]
         self.command = command
         self.enabled = True
-        self._font = font or T.font(9.5, "bold")
         self._pos = float(self._indice(self.value))   # thumb em unidades de segmento
         self._anim = None
+        self._focus = False
         self.bind("<Configure>", lambda e: self._draw())
         self.bind("<Button-1>", self._click)
-        self.configure(cursor="hand2")
+        self.bind("<FocusIn>", lambda e: self._focar(True))
+        self.bind("<FocusOut>", lambda e: self._focar(False))
+        self.bind("<Left>", lambda e: self._mover(-1))
+        self.bind("<Right>", lambda e: self._mover(1))
+        self.configure(cursor="hand2", takefocus=1)
 
     def _indice(self, key):
         for i, (k, _) in enumerate(self.options):
@@ -291,9 +350,24 @@ class Segmented(tk.Canvas):
             return
         self._draw()
 
+    def _focar(self, valor):
+        self._focus = bool(valor)
+        self._draw()
+
+    def _mover(self, passo):
+        """Setas esquerda/direita mudam a selecao sem largar o teclado."""
+        if not self.enabled or not self.options:
+            return "break"
+        i = max(0, min(len(self.options) - 1, self._indice(self.value) + passo))
+        key = self.options[i][0]
+        if key != self.value:
+            self.set(key, notify=True)
+        return "break"
+
     def _click(self, e):
         if not self.enabled:
             return
+        self.focus_set()
         n = len(self.options)
         w = self.winfo_width()
         idx = min(n - 1, int(e.x / (w / n)))
@@ -302,7 +376,7 @@ class Segmented(tk.Canvas):
             self.set(key, notify=True)
 
     def _animar(self, idx):
-        """Desliza o realce do segmento activo ate ao escolhido."""
+        """Desliza o realce do segmento activo ate ao escolhido em 120 ms."""
         alvo = float(idx)
         if self._anim is not None:
             try:
@@ -310,6 +384,9 @@ class Segmented(tk.Canvas):
             except tk.TclError:
                 pass
             self._anim = None
+        origem = self._pos
+        inicio = time.monotonic()
+        duracao = 0.120
 
         def passo():
             self._anim = None
@@ -318,12 +395,12 @@ class Segmented(tk.Canvas):
                     return
             except tk.TclError:
                 return
-            diff = alvo - self._pos
-            if abs(diff) < 0.02:
-                self._pos = alvo
-            else:
-                self._pos += diff * 0.35
-                self._anim = self.after(16, passo)
+            t = min(1.0, (time.monotonic() - inicio) / duracao)
+            # suavizacao no inicio e no fim (smoothstep)
+            e = t * t * (3 - 2 * t)
+            self._pos = origem + (alvo - origem) * e
+            if t < 1.0:
+                self._anim = self.after(15, passo)
             self._draw()
 
         passo()
@@ -335,6 +412,9 @@ class Segmented(tk.Canvas):
         if w < 10:
             return
         T.round_rect(self, 0, 0, w, h, 11, fill=T.PANEL2, outline=T.LINE)
+        if self._focus and self.enabled:
+            T.round_rect(self, 1, 1, w - 1, h - 1, 10,
+                         fill="", outline=T.AMBER2, width=1)
         n = len(self.options)
         seg = w / n
         # thumb flutuante: desliza entre segmentos em vez de saltar
@@ -365,8 +445,13 @@ class Switch(tk.Canvas):
         self.enabled = True
         self._kp = 30.0 if value else 9.0   # posicao do knob (animada)
         self._kanim = None
-        self.configure(cursor="hand2")
+        self._focus = False
+        self.configure(cursor="hand2", takefocus=1)
         self.bind("<Button-1>", self._toggle)
+        self.bind("<FocusIn>", lambda e: self._focar(True))
+        self.bind("<FocusOut>", lambda e: self._focar(False))
+        self.bind("<space>", lambda e: self._invoke())
+        self.bind("<Return>", lambda e: self._invoke())
         self._draw()
 
     def set_enabled(self, enabled):
@@ -376,6 +461,14 @@ class Switch(tk.Canvas):
         except tk.TclError:
             return
         self._draw()
+
+    def _focar(self, valor):
+        self._focus = bool(valor)
+        self._draw()
+
+    def _invoke(self):
+        self._toggle()
+        return "break"
 
     def _toggle(self, _=None):
         if not self.enabled:
@@ -423,8 +516,11 @@ class Switch(tk.Canvas):
         on = self.value and self.enabled
         track = T.mix(T.AMBER, T.PANEL, 0.55) if on else T.PANEL2
         T.round_rect(self, 0.5, y, 38, y + h, h / 2, fill=track, outline=T.LINE2 if not on else T.mix(T.AMBER, T.PANEL, 0.3))
+        if self._focus and self.enabled:
+            T.round_rect(self, 0.5, y - 1.5, 38.5, y + h + 1.5, h / 2 + 1,
+                         fill="", outline=T.AMBER2, width=1)
         cx = self._kp
-        knob = T.AMBER if on else T.DIM
+        knob = T.ON_ACCENT if on else (T.DIM if self.enabled else T.mix(T.DIM, T.PANEL2, 0.55))
         self.create_oval(cx - 7, y + 4, cx + 7, y + h - 4, fill=knob, outline="")
         color = (T.TXT if self.value else T.MUTED) if self.enabled else T.DIM
         self.create_text(46, 13, text=self._text, anchor="w", fill=color, font=self._font)
@@ -437,10 +533,40 @@ class Slider(tk.Canvas):
         super().__init__(master, bg=bg, highlightthickness=0, bd=0, height=height, width=10)
         self.from_, self.to, self.value = from_, to, value
         self.command = command
-        self.configure(cursor="hand2")
-        self.bind("<Button-1>", self._drag)
+        self._dragging = False
+        self._focus = False
+        self.configure(cursor="hand2", takefocus=1)
+        self.bind("<ButtonPress-1>", self._press)
         self.bind("<B1-Motion>", self._drag)
+        self.bind("<ButtonRelease-1>", self._release)
         self.bind("<Configure>", lambda e: self._draw())
+        self.bind("<FocusIn>", lambda e: self._focar(True))
+        self.bind("<FocusOut>", lambda e: self._focar(False))
+        self.bind("<Left>", lambda e: self._mover(-1))
+        self.bind("<Right>", lambda e: self._mover(1))
+        self.bind("<Home>", lambda e: self._definir(min(self.from_, self.to)))
+        self.bind("<End>", lambda e: self._definir(max(self.from_, self.to)))
+
+    def _focar(self, valor):
+        self._focus = bool(valor)
+        self._draw()
+
+    def _mover(self, passo):
+        """Setas afinam o valor em 1/20 do intervalo."""
+        self._definir(self.value + passo * (self.to - self.from_) / 20.0)
+        return "break"
+
+    def _definir(self, valor, notificar=True):
+        lo, hi = min(self.from_, self.to), max(self.from_, self.to)
+        self.value = max(lo, min(hi, valor))
+        self._draw()
+        if notificar and self.command:
+            self.command(self.value)
+
+    def _press(self, e):
+        self.focus_set()
+        self._dragging = True
+        self._drag(e)
 
     def _drag(self, e):
         w = self.winfo_width()
@@ -451,22 +577,52 @@ class Slider(tk.Canvas):
         if self.command:
             self.command(self.value)
 
+    def _release(self, _e=None):
+        if not self._dragging:
+            return
+        self._dragging = False
+        self._draw()                    # o balao do valor desaparece ao largar
+
     def set(self, value):
         self.value = value
         self._draw()
 
+    @staticmethod
+    def _fmt(valor):
+        if abs(valor - round(valor)) < 0.05:
+            return "%.0f" % valor
+        return "%.1f" % valor
+
     def _draw(self):
         self.delete("all")
         w = self.winfo_width()
+        h = self.winfo_height() or int(self.cget("height"))
         if w < 10:
             return
         pad = 8
-        y = self.winfo_height() / 2
-        t = (self.value - self.from_) / max(1e-6, (self.to - self.from_))
+        y = max(18, h - 8)              # deixa a faixa de cima para o balao
+        t = max(0.0, min(1.0, (self.value - self.from_) /
+                        max(1e-6, (self.to - self.from_))))
         x = pad + t * (w - pad * 2)
-        T.round_rect(self, pad, y - 2.5, w - pad, y + 2.5, 2.5, fill=T.PANEL2, outline="")
-        T.round_rect(self, pad, y - 2.5, max(pad + 5, x), y + 2.5, 2.5, fill=T.AMBER, outline="")
-        self.create_oval(x - 6.5, y - 6.5, x + 6.5, y + 6.5, fill="#ffffff", outline=T.AMBER, width=2)
+        if self._focus:
+            T.round_rect(self, 0.5, 0.5, w - 0.5, h - 0.5, 8,
+                         fill="", outline=T.AMBER2, width=1)
+        T.round_rect(self, pad, y - 2.5, w - pad, y + 2.5, 2.5,
+                     fill=T.LINE2, outline="")
+        T.round_rect(self, pad, y - 2.5, max(pad + 5, x), y + 2.5, 2.5,
+                     fill=T.AMBER, outline="")
+        self.create_oval(x - 7, y - 7, x + 7, y + 7,
+                         fill=T.AMBER2, outline=T.PANEL, width=2)
+        if self._dragging:
+            # Baliao mono 8.5 so enquanto o rato esta a arrastar.
+            fonte = T.mono_font(8.5)
+            texto = self._fmt(self.value)
+            bw = max(28, T.measure(fonte, texto) + 14)
+            bx = max(4, min(w - bw - 4, x - bw / 2))
+            T.round_rect(self, bx, 1, bx + bw, 15, 5,
+                         fill=T.PANEL2, outline=T.LINE2)
+            self.create_text(bx + bw / 2, 8, text=texto,
+                             fill=T.AMBER2, font=fonte)
 
 
 # ------------------------------------------------------------- barra fina
@@ -524,20 +680,27 @@ class Bar(tk.Canvas):
 
 # ------------------------------------------------------------ combo cidade
 class ComboButton(tk.Canvas):
-    def __init__(self, master, text="Selecionar", command=None, bg=None, height=42):
+    def __init__(self, master, text="", command=None, bg=None, height=42,
+                 placeholder="Escolher cidade"):
         bg = bg or master.cget("bg")
         super().__init__(master, bg=bg, highlightthickness=0, bd=0, height=height, width=10)
-        self._text = text
+        self._text = text or ""
         self._sub = ""
+        self._placeholder = placeholder
         self.command = command
         self._hover = False
         self._ht = 0.0           # brilho do hover animado
         self._hanim = None
-        self.configure(cursor="hand2")
-        self.bind("<Button-1>", lambda e: self.command and self.command())
+        self._focus = False
+        self.configure(cursor="hand2", takefocus=1)
+        self.bind("<Button-1>", lambda e: self._invoke())
         self.bind("<Enter>", lambda e: self._h(True))
         self.bind("<Leave>", lambda e: self._h(False))
         self.bind("<Configure>", lambda e: self._draw())
+        self.bind("<FocusIn>", lambda e: self._focar(True))
+        self.bind("<FocusOut>", lambda e: self._focar(False))
+        self.bind("<Return>", lambda e: self._invoke())
+        self.bind("<space>", lambda e: self._invoke())
 
     def _h(self, v):
         self._hover = v
@@ -566,9 +729,29 @@ class ComboButton(tk.Canvas):
 
         passo()
 
-    def set(self, text, sub=""):
-        self._text, self._sub = text, sub
+    def _focar(self, valor):
+        self._focus = bool(valor)
         self._draw()
+
+    def _invoke(self):
+        if self.command:
+            self.command()
+        return "break"
+
+    def set(self, text, sub=""):
+        self._text = str(text or "")
+        self._sub = str(sub or "")
+        self._draw()
+
+    @staticmethod
+    def _truncar(texto, fonte, largura):
+        """Corta com "…" quando o nome nao cabe na largura disponivel."""
+        if T.measure(fonte, texto) <= largura:
+            return texto
+        corte = texto
+        while corte and T.measure(fonte, corte + "…") > largura:
+            corte = corte[:-1]
+        return (corte.rstrip() + "…") if corte else "…"
 
     def _draw(self):
         self.delete("all")
@@ -579,15 +762,26 @@ class ComboButton(tk.Canvas):
         fill = T.mix(T.PANEL2, "#ffffff", 0.03 + 0.035 * self._ht)
         border = T.mix(T.LINE2, T.mix(T.AMBER, T.PANEL, 0.5), self._ht)
         T.round_rect(self, 0.5, 0.5, w - 0.5, h - 0.5, 11, fill=fill, outline=border)
-        if self._sub:
-            self.create_text(14, h / 2 - 7, text=self._sub, anchor="w", fill=T.DIM, font=T.font(8, "bold"))
-            self.create_text(14, h / 2 + 7, text=self._text, anchor="w", fill=T.TXT, font=T.font(10.5, "bold"))
+        if self._focus:
+            T.round_rect(self, 1.5, 1.5, w - 1.5, h - 1.5, 10,
+                         fill="", outline=T.AMBER2, width=1)
+        f_valor = T.font(10.5, "bold")
+        f_sub = T.font(8, "bold")
+        # O espaco a direita (44 px) e reservado a seta; o nome e encurtado
+        # antes de chegar la, em vez de ficar escondido debaixo do glifo.
+        maxw = max(24, w - 44)
+        valor = self._text.strip()
+        texto = self._truncar(valor or self._placeholder, f_valor, maxw)
+        sub = self._truncar(self._sub.strip(), f_sub, maxw) if self._sub.strip() else ""
+        if sub:
+            self.create_text(14, h / 2 - 7, text=sub, anchor="w", fill=T.DIM, font=f_sub)
+            self.create_text(14, h / 2 + 7, text=texto, anchor="w", fill=T.TXT, font=f_valor)
         else:
-            self.create_text(14, h / 2, text=self._text, anchor="w", fill=T.TXT, font=T.font(10.5, "bold"))
-        x = w - 18
-        y = h / 2
-        self.create_line(x - 4, y - 2, x, y + 2, x + 4, y - 2, fill=T.DIM, width=1.6,
-                         capstyle="round", joinstyle="round")
+            self.create_text(14, h / 2, text=texto, anchor="w",
+                             fill=T.DIM if not valor else T.TXT, font=f_valor)
+        # Seta "▾" desenhada, sempre visivel e independente da fonte do texto.
+        self.create_text(w - 16, h / 2, text="\u25be", fill=T.MUTED if self._ht > 0.4 else T.DIM,
+                         font=T.font(9, "bold"))
 
 
 # ---------------------------------------------------------------- toast
@@ -595,6 +789,7 @@ class Toast(tk.Toplevel):
     """Aviso flutuante com entrada suave (fade + deslize) e saida discreta."""
 
     _current = None
+    MAX_W = 320                # largura maxima do aviso, ja com padding
 
     def __init__(self, master, text, kind="ok"):
         super().__init__(master)
@@ -603,24 +798,33 @@ class Toast(tk.Toplevel):
         if prev is not None:
             # Destruir outro Toplevel aqui dentro (a chamada vem de um callback
             # do Tk) rebenta o processo neste Tk 9/Windows. Esconder o aviso
-            # antigo e destrui-lo no ciclo seguinte evita a reentrada.
+            # antigo e destrui-lo sempre no idle evita a reentrada.
             try:
                 prev.withdraw()
-                prev.after(400, prev.destroy)
+                prev.after_idle(prev.destroy)
             except Exception:
                 pass
         self.overrideredirect(True)
         self.attributes("-topmost", True)
         self.configure(bg=T.PANEL)
-        accent = {"ok": T.GREEN, "err": T.RED, "info": T.CYAN}.get(kind, T.CYAN)
+        accent, glifo = {
+            "ok": (T.GREEN, "\u2713"),
+            "err": (T.RED, "\u2715"),
+            "info": (T.CYAN, "i"),
+        }.get(kind, (T.CYAN, "i"))
         f = T.font(9.5, "bold")
-        w = T.measure(f, text) + 46
-        self._tw, self._th = int(w), 44
+        linhas = self._wrap(text, f, self.MAX_W - 52)
+        larg = max(T.measure(f, linha) for linha in linhas)
+        self._tw = int(min(self.MAX_W, max(140, larg + 52)))
+        lh = max(14, T.linespace(f))
+        self._th = int(max(44, 20 + lh * len(linhas)))
         c = tk.Canvas(self, bg=T.PANEL, highlightthickness=0, width=self._tw, height=self._th)
         c.pack()
         T.round_rect(c, 1, 1, self._tw - 1, self._th - 1, 12, fill=T.PANEL2, outline=T.LINE2)
-        c.create_oval(15, 19, 25, 29, fill=accent, outline="")
-        c.create_text(36, 22, text=text, anchor="w", fill=T.TXT, font=f)
+        cy = self._th / 2
+        c.create_oval(13, cy - 9, 31, cy + 9, fill=accent, outline="")
+        c.create_text(22, cy, text=glifo, fill=T.ON_ACCENT, font=T.font(9, "bold"))
+        c.create_text(40, cy, text="\n".join(linhas), anchor="w", fill=T.TXT, font=f)
         self._x = int(master.winfo_rootx() + (master.winfo_width() - self._tw) // 2)
         self._y = int(master.winfo_rooty() + master.winfo_height() - 96)
         self._after = None
@@ -630,6 +834,32 @@ class Toast(tk.Toplevel):
         except Exception:
             pass
         self._slide(0)
+
+    @staticmethod
+    def _wrap(texto, fonte, largura):
+        """Quebra o aviso por palavras; palavras coladas sao cortadas."""
+        largura = max(60, largura)
+        linhas = []
+        for paragrafo in str(texto).splitlines() or [""]:
+            atual = ""
+            for palavra in paragrafo.split():
+                teste = (atual + " " + palavra).strip()
+                if atual and T.measure(fonte, teste) > largura:
+                    linhas.append(atual)
+                    atual = ""
+                if not atual and T.measure(fonte, palavra) > largura:
+                    resto = palavra
+                    while resto:
+                        n = len(resto)
+                        while n > 1 and T.measure(fonte, resto[:n]) > largura:
+                            n -= 1
+                        linhas.append(resto[:n])
+                        resto = resto[n:]
+                else:
+                    atual = teste
+            if atual or not linhas:
+                linhas.append(atual)
+        return linhas or [""]
 
     def _later(self, ms, fn):
         self._cancel_after()
@@ -704,7 +934,9 @@ class ChoiceDialog(tk.Toplevel):
                  width=640, height=620, multi=False, on_apply=None,
                  search_hint="Escreve para procurar", empty_text="Nada encontrado."):
         super().__init__(master)
-        self.configure(bg=T.BG)
+        # Borda do cartao: 1 px de T.LINE2 separa o dialogo do ecra por tras.
+        self.configure(bg=T.BG, highlightthickness=1, highlightbackground=T.LINE2,
+                       highlightcolor=T.LINE2)
         self.transient(master)
         self.title(title)
         self.on_pick = on_pick
@@ -768,9 +1000,11 @@ class ChoiceDialog(tk.Toplevel):
         self.entry.bind("<FocusOut>", lambda e: self._ph.place(in_=self.entry, x=2, rely=0.5, anchor="w")
                         if not self.entry.get() else None)
 
-        # ---- lista
-        self.list = ScrollFrame(self, bg=T.BG)
-        self.list.pack(fill="both", expand=True, padx=20)
+        # ---- lista dentro de um cartao com borda de 1 px
+        lista_card = tk.Frame(self, bg=T.LINE)
+        lista_card.pack(fill="both", expand=True, padx=22, pady=(0, 2))
+        self.list = ScrollFrame(lista_card, bg=T.BG)
+        self.list.pack(fill="both", expand=True, padx=1, pady=1)
 
         # ---- rodape
         foot = tk.Frame(self, bg=T.BG)
@@ -800,7 +1034,7 @@ class ChoiceDialog(tk.Toplevel):
 
         self._render(self.options)
         self.entry.focus_set()
-        # Sem grab_set de proposito: neste Tk/Windows um grab no Toplevel
+        # Sem grab de proposito: neste Tk/Windows um grab no Toplevel
         # rebenta o processo (access violation) quando a janela e destruida
         # logo a seguir a escolha. A modalidade vem de transient + foco, e a
         # janela principal continua a responder enquanto a lista esta aberta.
@@ -889,10 +1123,10 @@ class ChoiceDialog(tk.Toplevel):
             if grupo and grupo != grupo_atual:
                 tk.Label(parent, text=str(grupo).upper(), bg=T.BG, fg=T.DIM,
                          font=T.font(7.4, "bold"), anchor="w").pack(
-                             fill="x", padx=6, pady=(10, 3))
+                             fill="x", padx=6, pady=(14, 8))
                 grupo_atual = grupo
             row = self._row(parent, opt)
-            row.pack(fill="x", pady=1)
+            row.pack(fill="x", pady=(0, 3))
             self._rows.append({"frame": row, "opt": opt})
 
         if not options:
