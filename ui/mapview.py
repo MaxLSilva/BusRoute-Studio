@@ -10,7 +10,8 @@ GRID_STEPS = (0.25, 0.5, 1, 2.5, 5, 10, 20)
 
 
 class MapView(tk.Canvas):
-    def __init__(self, master, bg=T.PANEL, height=300, width=120):
+    def __init__(self, master, bg=None, height=300, width=120):
+        bg = bg or T.PANEL
         super().__init__(master, bg=bg, highlightthickness=0, bd=0, height=height, width=width)
         self._bg = bg
         self._route = None
@@ -268,7 +269,7 @@ class MapView(tk.Canvas):
                 d = 7.2
                 self.create_polygon(x, y - d, x + d, y, x, y + d, x - d, y,
                                     fill=T.AMBER, outline=self._bg, width=1.6)
-                self.create_text(x, y + 0.5, text=str(forced_i), fill="#1a1206", font=T.font(7, "bold"))
+                self.create_text(x, y + 0.5, text=str(forced_i), fill=T.ON_ACCENT, font=T.font(7, "bold"))
             elif p["stop"]:
                 self.create_oval(x - 4.4, y - 4.4, x + 4.4, y + 4.4, fill=T.AMBER, outline=self._bg, width=1.8)
             else:

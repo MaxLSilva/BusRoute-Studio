@@ -10,10 +10,10 @@ from . import theme as T
 from .widgets import RBtn, Segmented
 
 SOURCE_LABEL = {
-    "steam": ("Steam", T.GREEN),
-    "save": ("Save do jogo", T.CYAN),
-    "sem dados": ("a confirmar", T.DIM),
-    "desconhecido": ("Sem dados", T.DIM),
+    "steam": "Steam",
+    "save": "Save do jogo",
+    "sem dados": "a confirmar",
+    "desconhecido": "Sem dados",
 }
 
 FILTERS = (("todas", "Todas"), ("faltam", "Faltam"), ("feitas", "Concluídas"), ("quase", "Quase lá"))
@@ -127,7 +127,7 @@ class AchievementCard(tk.Canvas):
             fill = T.AMBER if self._plan_hot else T.mix(base, T.AMBER, 0.2)
             T.round_rect(self, x1, y1, x2, y2, 8, fill=fill, outline="")
             self.create_text((x1 + x2) / 2, (y1 + y2) / 2 + 0.5, text="Planear rota",
-                             fill="#12151b" if self._plan_hot else T.AMBER2, font=T.font(7.8, "bold"))
+                             fill=T.ON_ACCENT if self._plan_hot else T.AMBER2, font=T.font(7.8, "bold"))
         elif done:
             self.create_text(w - 16, h / 2, text=_fmt_date(r["unlocked_at"]) or "concluída", anchor="e",
                              fill=T.DIM, font=T.font(7.4))
@@ -142,8 +142,7 @@ class AchievementCard(tk.Canvas):
             bits.append("%d/%d" % (r["current"], r["max"]))
         if r["dlc_labels"]:
             bits.append(", ".join(r["dlc_labels"]))
-        label, _col = SOURCE_LABEL.get(r["source"], ("", T.DIM))
-        bits.append(label)
+        bits.append(SOURCE_LABEL.get(r["source"], ""))
         return "  ·  ".join(bits)
 
     def _cut(self, text, width):

@@ -24,9 +24,9 @@ STYLE_NOTE = {
 }
 COST_LABEL = {"fuel": "Combustivel", "tolls": "Portagens", "maint": "Manutencao",
               "escort": "Escolta", "adblue": "AdBlue", "other": "Outros"}
-JOB_COLORS = {"quick": T.CYAN,
- "freight": T.AMBER, "cargo": T.AMBER2, "heavy": T.ORANGE,
-              "special": T.RED}
+JOB_COLOR_NAMES = {"quick": "CYAN",
+ "freight": "AMBER", "cargo": "AMBER2", "heavy": "ORANGE",
+              "special": "RED"}
 
 
 def fmt(n, d=0):
@@ -132,14 +132,15 @@ class TruckView(tk.Frame):
         self.generate(silent=True)
 
     # ----------------------------------------------------------- util
-    def _panel(self, master, bg=T.PANEL):
+    def _panel(self, master, bg=None):
+        bg = bg or T.PANEL
         outer = tk.Frame(master, bg=T.LINE)
         inner = tk.Frame(outer, bg=bg)
         inner.pack(fill="both", expand=True, padx=1, pady=1)
         return outer, inner
 
-    def _label(self, master, text, size=7.5, color=T.DIM, weight="bold", **kw):
-        return tk.Label(master, text=text, bg=master.cget("bg"), fg=color,
+    def _label(self, master, text, size=7.5, color=None, weight="bold", **kw):
+        return tk.Label(master, text=text, bg=master.cget("bg"), fg=color or T.DIM,
                         font=T.font(size, weight), **kw)
 
     def _type(self):
@@ -299,7 +300,7 @@ class TruckView(tk.Frame):
         self.sw_own.pack(side="left", padx=(6, 0))
 
         self.gen_btn = RBtn(form, text="Gerar trabalho", command=self.generate, height=42, radius=12,
-                            fill=T.AMBER, hover=T.AMBER2, fg="#12151b", font=T.font(10.5, "bold"))
+                            fill=T.AMBER, hover=T.AMBER2, fg=T.ON_ACCENT, font=T.font(10.5, "bold"))
         self.gen_btn.pack(fill="x", pady=(8, 6))
         actions = tk.Frame(form, bg=T.PANEL)
         actions.pack(fill="x")
@@ -409,7 +410,7 @@ class TruckView(tk.Frame):
         acts = tk.Frame(body, bg=T.PANEL)
         acts.pack(fill="x", pady=(14, 10))
         self.export_btn = RBtn(acts, text="Exportar trabalho (.txt)", command=self._export, height=34,
-                               radius=9, fill=T.AMBER, hover=T.AMBER2, fg="#12151b",
+                               radius=9, fill=T.AMBER, hover=T.AMBER2, fg=T.ON_ACCENT,
                                font=T.font(9, "bold"))
         self.export_btn.pack(fill="x")
         self.copy_btn = RBtn(acts, text="Copiar resumo", command=self._copy_report, height=32,

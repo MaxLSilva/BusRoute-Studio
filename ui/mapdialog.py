@@ -77,7 +77,7 @@ class MapPicker(tk.Toplevel):
         self.foot_left.pack(side="left")
         self.btn_apply = RBtn(foot, text=apply_label if multi else "Usar esta cidade",
                               command=self._apply, height=34, radius=10,
-                              fill=T.AMBER, hover=T.AMBER2, fg="#141a22", font=T.font(9.5, "bold"),
+                              fill=T.AMBER, hover=T.AMBER2, fg=T.ON_ACCENT, font=T.font(9.5, "bold"),
                               padx=18, bg=BG)
         self.btn_apply.pack(side="right")
         self.btn_zin = RBtn(foot, text="+", command=lambda: self.map.zoom_by(1.35), width=40, height=34,

@@ -52,8 +52,8 @@ class TruckAchievements(tk.Frame):
         self._ach = None
         self._build()
 
-    def _label(self, master, text, size=7.5, color=T.DIM, weight="bold", **kw):
-        return tk.Label(master, text=text, bg=master.cget("bg"), fg=color,
+    def _label(self, master, text, size=7.5, color=None, weight="bold", **kw):
+        return tk.Label(master, text=text, bg=master.cget("bg"), fg=color or T.DIM,
                         font=T.font(size, weight), **kw)
 
     def _build(self):

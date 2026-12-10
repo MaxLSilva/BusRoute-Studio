@@ -274,7 +274,7 @@ class SaveInjectionDialog(tk.Toplevel):
              font=T.font(8.5, "bold"), padx=16, bg=T.BG).pack(side="left")
         self.btn_implantar = RBtn(botoes, text="Implantar no save",
                                   command=self._implantar, height=32, radius=9,
-                                  fill=T.AMBER, hover=T.AMBER2, fg="#12151b",
+                                  fill=T.AMBER, hover=T.AMBER2, fg=T.ON_ACCENT,
                                   font=T.font(8.8, "bold"), padx=18, bg=T.BG)
         self.btn_implantar.pack(side="right")
         self.btn_sync = RBtn(botoes, text="Sincronizar com o jogo",

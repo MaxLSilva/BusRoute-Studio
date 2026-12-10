@@ -96,16 +96,17 @@ class RBtn(tk.Canvas):
     """Botao com cantos arredondados, hover e pressed."""
 
     def __init__(self, master, text="", command=None, width=None, height=38, radius=10,
-                 fill=T.AMBER, hover=None, fg="#10151c", font=None, border=None,
+                 fill=None, hover=None, fg=None, font=None, border=None,
                  bg=None, padx=18, anchor_icon=None):
         bg = bg or master.cget("bg")
         super().__init__(master, bg=bg, highlightthickness=0, bd=0, height=height, width=width or 10)
         self._text = text
         self._cmd = command
         self._radius = radius
+        fill = fill or T.AMBER
         self._fill = fill
         self._hover = hover or T.lighten(fill, 0.12)
-        self._fg = fg
+        self._fg = fg or T.ON_ACCENT
         self._font = font or T.font(10, "bold")
         self._border = border
         self._padx = padx
@@ -243,8 +244,10 @@ class Pill(RBtn):
 
 
 # --------------------------------------------------------------- cartao
-def card(master, bg=T.PANEL, line=T.LINE, pad=0):
+def card(master, bg=None, line=None, pad=0):
     """Frame com aparencia de cartao (borda de 1px)."""
+    bg = bg or T.PANEL
+    line = line or T.LINE
     outer = tk.Frame(master, bg=line)
     inner = tk.Frame(outer, bg=bg)
     inner.pack(fill="both", expand=True, padx=1, pady=1)
@@ -468,7 +471,8 @@ class Slider(tk.Canvas):
 
 # ------------------------------------------------------------- barra fina
 class Bar(tk.Canvas):
-    def __init__(self, master, height=6, color=T.AMBER, bg=None):
+    def __init__(self, master, height=6, color=None, bg=None):
+        color = color or T.AMBER
         bg = bg or master.cget("bg")
         super().__init__(master, bg=bg, highlightthickness=0, bd=0, height=height, width=10)
         self.color = color
@@ -597,8 +601,12 @@ class Toast(tk.Toplevel):
         prev = Toast._current
         Toast._current = self
         if prev is not None:
+            # Destruir outro Toplevel aqui dentro (a chamada vem de um callback
+            # do Tk) rebenta o processo neste Tk 9/Windows. Esconder o aviso
+            # antigo e destrui-lo no ciclo seguinte evita a reentrada.
             try:
-                prev.destroy()
+                prev.withdraw()
+                prev.after(400, prev.destroy)
             except Exception:
                 pass
         self.overrideredirect(True)
@@ -679,15 +687,22 @@ class Toast(tk.Toplevel):
 
 
 # ------------------------------------------------------------ escolha
-class ChoiceDialog(tk.Toplevel):
-    """Lista de opcoes com procura, no estilo do resto da app.
 
-    Cada opcao e um dicionario com key/name e, opcionalmente, sub e meta
-    (texto a direita, por exemplo o preco ou a potencia).
+# ------------------------------------------------------------ escolha
+class ChoiceDialog(tk.Toplevel):
+    """Lista de opcoes pesquisavel, com teclado e cartoes em vez de linhas.
+
+    Cada opcao e um dicionario com ``key``/``name`` e, opcionalmente, ``sub``
+    (linha de baixo), ``meta`` (texto a direita), ``group`` (cabecalho de
+    seccao) e ``swatch`` (tres cores, para a miniatura de tema).
+
+    O teclado funciona sempre: escreve para filtrar, setas para andar,
+    Enter para escolher, Esc para fechar.
     """
 
     def __init__(self, master, title, options, subtitle=None, current=None, on_pick=None,
-                 width=560, height=520, multi=False, on_apply=None):
+                 width=640, height=620, multi=False, on_apply=None,
+                 search_hint="Escreve para procurar", empty_text="Nada encontrado."):
         super().__init__(master)
         self.configure(bg=T.BG)
         self.transient(master)
@@ -697,6 +712,10 @@ class ChoiceDialog(tk.Toplevel):
         self.options = list(options)
         self.current = current
         self.multi = multi
+        self.empty_text = empty_text
+        self._rows = []          # linhas selecionaveis, na ordem do ecra
+        self._hi = -1            # linha em foco pelo teclado
+        self._empty_row = None
         if multi:
             if isinstance(current, (list, tuple, set)):
                 self.selected = [k for k in current]
@@ -706,143 +725,366 @@ class ChoiceDialog(tk.Toplevel):
                 self.selected = [current]
         else:
             self.selected = []
-        self._rows = []
-        self._visible = list(self.options)
+
         mw, mh = master.winfo_width(), master.winfo_height()
         x = master.winfo_rootx() + max(10, (mw - width) // 2)
         y = master.winfo_rooty() + max(10, (mh - height) // 2)
         self.geometry("%dx%d+%d+%d" % (width, height, max(4, x), max(4, y)))
-        self.minsize(420, 340)
+        self.minsize(460, 380)
 
+        # ---- cabecalho
         head = tk.Frame(self, bg=T.BG)
-        head.pack(fill="x", padx=18, pady=(16, 2))
-        tk.Label(head, text=title, bg=T.BG, fg=T.TXT, font=T.font(14, "bold")).pack(anchor="w")
-        tk.Label(head, text=subtitle or "Escolhe uma opção da lista",
-                 bg=T.BG, fg=T.MUTED, font=T.font(8.5)).pack(anchor="w", pady=(2, 0))
+        head.pack(fill="x", padx=22, pady=(18, 0))
+        tk.Label(head, text=title, bg=T.BG, fg=T.TXT,
+                 font=T.font(16, "bold")).pack(side="left")
+        self.total = tk.Label(head, text="", bg=T.mix(T.BG, T.AMBER, 0.14), fg=T.AMBER2,
+                              font=T.mono_font(8.5, "bold"), padx=9, pady=3)
+        self.total.pack(side="right")
+        tk.Label(self, text=subtitle or search_hint, bg=T.BG, fg=T.MUTED,
+                 font=T.font(8.8), anchor="w").pack(fill="x", padx=22, pady=(3, 0))
 
-        search = tk.Frame(self, bg=T.PANEL2, highlightthickness=1, highlightbackground=T.LINE)
-        search.pack(fill="x", padx=18, pady=(10, 8))
+        # ---- procura
+        search = tk.Frame(self, bg=T.PANEL2, highlightthickness=1,
+                          highlightbackground=T.LINE2)
+        search.pack(fill="x", padx=22, pady=(12, 8))
+        tk.Label(search, text="\u2315", bg=T.PANEL2, fg=T.DIM,
+                 font=T.font(12)).pack(side="left", padx=(10, 4))
         self.entry = tk.Entry(search, bg=T.PANEL2, fg=T.TXT, insertbackground=T.TXT,
-                              relief="flat", font=T.font(10), highlightthickness=0)
-        self.entry.pack(fill="x", ipady=6, padx=10)
-        self.entry.bind("<KeyRelease>", lambda e: self._filter(self.entry.get()))
+                              relief="flat", font=T.font(10.5), highlightthickness=0)
+        self.entry.pack(side="left", fill="x", expand=True, ipady=8)
+        self._ph = tk.Label(search, text=search_hint, bg=T.PANEL2, fg=T.DIM,
+                            font=T.font(10.5))
+        self._ph.place(in_=self.entry, x=2, rely=0.5, anchor="w")
+        self.clear_btn = tk.Label(search, text="\u2715", bg=T.PANEL2, fg=T.DIM,
+                                  font=T.font(9, "bold"), cursor="hand2", padx=10)
+        self.clear_btn.bind("<Button-1>", lambda e: self._clear_text())
+        self.clear_btn.pack(side="right")
+        self.count = tk.Label(search, text="", bg=T.PANEL2, fg=T.DIM,
+                              font=T.mono_font(8))
+        self.count.pack(side="right", padx=(0, 6))
 
+        self.entry.bind("<KeyRelease>", self._on_key)
+        self.entry.bind("<FocusIn>", lambda e: self._ph.place_forget())
+        self.entry.bind("<FocusOut>", lambda e: self._ph.place(in_=self.entry, x=2, rely=0.5, anchor="w")
+                        if not self.entry.get() else None)
+
+        # ---- lista
         self.list = ScrollFrame(self, bg=T.BG)
-        self.list.pack(fill="both", expand=True, padx=16)
+        self.list.pack(fill="both", expand=True, padx=20)
 
+        # ---- rodape
         foot = tk.Frame(self, bg=T.BG)
-        foot.pack(fill="x", padx=18, pady=(8, 14))
-        self.count = tk.Label(foot, text="", bg=T.BG, fg=T.DIM, font=T.font(8))
-        self.count.pack(side="left")
-        RBtn(foot, text="Fechar", command=self.destroy, height=30, radius=9,
-             fill=T.mix(T.BG, "#ffffff", 0.05), hover=T.RAISE, fg=T.MUTED,
-             font=T.font(8.5, "bold"), padx=14, bg=T.BG).pack(side="right")
+        foot.pack(fill="x", padx=22, pady=(10, 16))
+        self.foot_lbl = tk.Label(foot, text="", bg=T.BG, fg=T.DIM, font=T.font(8.4))
+        self.foot_lbl.pack(side="left")
+        self.btn_go = RBtn(foot, text="Aplicar" if multi else "Escolher",
+                           command=self._apply, height=32, radius=10,
+                           fill=T.AMBER, hover=T.AMBER2, fg=T.ON_ACCENT,
+                           font=T.font(9, "bold"), padx=16, bg=T.BG)
+        self.btn_go.pack(side="right")
         if multi:
-            RBtn(foot, text="Aplicar", command=self._apply, height=30, radius=9,
-                 fill=T.AMBER, hover=T.AMBER2, fg="#12151b",
-                 font=T.font(8.5, "bold"), padx=14, bg=T.BG).pack(side="right", padx=(0, 8))
-            RBtn(foot, text="Limpar", command=self._limpar, height=30, radius=9,
+            RBtn(foot, text="Limpar", command=self._limpar, height=32, radius=10,
                  fill=T.mix(T.BG, "#ffffff", 0.05), hover=T.RAISE, fg=T.MUTED,
-                 font=T.font(8.5, "bold"), padx=12, bg=T.BG).pack(side="left", padx=(8, 0))
+                 font=T.font(8.6, "bold"), padx=12, bg=T.BG).pack(side="right", padx=(0, 8))
+        RBtn(foot, text="Fechar", command=self._fechar, height=32, radius=10,
+             fill=T.mix(T.BG, "#ffffff", 0.04), hover=T.RAISE, fg=T.MUTED,
+             font=T.font(8.6, "bold"), padx=12, bg=T.BG).pack(side="right", padx=(0, 8))
+
+        self.bind("<Escape>", lambda e: self._fechar())
+        self.bind("<Down>", lambda e: self._mover(1))
+        self.bind("<Up>", lambda e: self._mover(-1))
+        self.bind("<Prior>", lambda e: self._mover(-6))
+        self.bind("<Next>", lambda e: self._mover(6))
+        self.bind("<Return>", lambda e: self._enter())
+        self.bind("<KP_Enter>", lambda e: self._enter())
 
         self._render(self.options)
-        self.bind("<Escape>", lambda e: self.destroy())
         self.entry.focus_set()
+        # Sem grab_set de proposito: neste Tk/Windows um grab no Toplevel
+        # rebenta o processo (access violation) quando a janela e destruida
+        # logo a seguir a escolha. A modalidade vem de transient + foco, e a
+        # janela principal continua a responder enquanto a lista esta aberta.
+        self.bind("<Destroy>", self._ao_destruir, add="+")
+
+    # ------------------------------------------------------------ janela
+    def _ao_destruir(self, evento):
+        if evento.widget is not self:
+            return
         try:
-            self.grab_set()
+            if self.grab_current() is self:
+                self.grab_release()
         except tk.TclError:
             pass
 
+    def _fechar(self):
+        """Retira a janela ja e destroi no ciclo seguinte do Tk.
+
+        Destruir o Toplevel a meio de um callback (por exemplo, logo apos o
+        clique numa linha) faz o Tk 9 rebentar com access violation no
+        Windows. Escondê-lo aqui e deixar o destroy para o idle mantem o
+        utilizador a ver a janela desaparecer e o processo inteiro.
+        """
+        if getattr(self, "_a_fechar", False):
+            return
+        self._a_fechar = True
+        try:
+            self.withdraw()
+        except tk.TclError:
+            pass
+        try:
+            self.after_idle(self._destruir)
+        except tk.TclError:
+            self._destruir()
+
+    def _destruir(self):
+        try:
+            self.destroy()
+        except tk.TclError:
+            pass
+
+    # ------------------------------------------------------------- procura
     @staticmethod
     def _norm(text):
         import unicodedata
         text = unicodedata.normalize("NFKD", str(text))
         return "".join(c for c in text if not unicodedata.combining(c)).casefold()
 
+    def _on_key(self, event):
+        if event.keysym in ("Up", "Down", "Return", "KP_Enter", "Escape", "Prior", "Next"):
+            return
+        self._filter(self.entry.get())
+
+    def _clear_text(self):
+        self.entry.delete(0, "end")
+        self._ph.place(in_=self.entry, x=2, rely=0.5, anchor="w")
+        self._filter("")
+        self.entry.focus_set()
+
     def _filter(self, text):
         needle = self._norm(text).strip()
         if not needle:
-            self._visible = list(self.options)
-            self._render(self._visible)
+            self._render(self.options)
             return
         keep = [o for o in self.options
-                if needle in self._norm(o.get("name", "")) or needle in self._norm(o.get("sub", ""))]
-        self._visible = keep
+                if needle in self._norm(o.get("name", ""))
+                or needle in self._norm(o.get("sub", ""))
+                or needle in self._norm(o.get("meta", ""))
+                or needle in self._norm(o.get("group", ""))]
         self._render(keep)
 
+    # --------------------------------------------------------------- lista
     def _render(self, options):
-        self._visible = list(options)
         for row in self._rows:
-            row.destroy()
+            row["frame"].destroy()
         self._rows = []
+        self._hi = -1
+        if self._empty_row is not None:
+            self._empty_row.destroy()
+            self._empty_row = None
+
+        parent = self.list.inner
+        grupo_atual = object()
         for opt in options:
-            row = self._row(self.list.inner, opt)
-            row.pack(fill="x", pady=2)
-            self._rows.append(row)
+            grupo = opt.get("group")
+            if grupo and grupo != grupo_atual:
+                tk.Label(parent, text=str(grupo).upper(), bg=T.BG, fg=T.DIM,
+                         font=T.font(7.4, "bold"), anchor="w").pack(
+                             fill="x", padx=6, pady=(10, 3))
+                grupo_atual = grupo
+            row = self._row(parent, opt)
+            row.pack(fill="x", pady=1)
+            self._rows.append({"frame": row, "opt": opt})
+
+        if not options:
+            self._empty_row = tk.Label(parent, text=self.empty_text, bg=T.BG, fg=T.DIM,
+                                       font=T.font(9.5))
+            self._empty_row.pack(pady=26)
+
         if self.multi:
-            self.count.configure(text="%d de %d selecionadas · %d opções" %
-                                      (len(self.selected), len(self.options), len(options)))
+            self.count.configure(text="%d de %d selecionadas" % (len(self.selected), len(self.options)))
         else:
             self.count.configure(text="%d de %d opções" % (len(options), len(self.options)))
+        self.total.configure(text="%d" % len(self.options))
+        self._update_foot()
+        if self._rows:
+            alvo = 0
+            if not self.multi and self.current is not None:
+                for i, r in enumerate(self._rows):
+                    if r["opt"].get("key") == self.current:
+                        alvo = i
+                        break
+            self._highlight(alvo, scroll=True)
 
     def _row(self, parent, opt):
-        chosen = opt.get("key") in self.selected if self.multi else opt.get("key") == self.current
-        base = T.mix(T.PANEL2, T.AMBER, 0.10) if chosen else T.PANEL2
+        chave = opt.get("key")
+        escolhida = (chave in self.selected) if self.multi else (chave == self.current)
+        base = T.mix(T.PANEL, T.AMBER, 0.10) if escolhida else T.PANEL
         row = tk.Frame(parent, bg=base, highlightthickness=1,
-                       highlightbackground=T.mix(T.PANEL2, T.AMBER, 0.45) if chosen else T.LINE,
+                       highlightbackground=T.mix(T.PANEL, T.AMBER, 0.5) if escolhida else T.LINE,
                        cursor="hand2")
-        inner = tk.Frame(row, bg=base)
-        inner.pack(fill="x", padx=12, pady=8)
-        label = opt.get("name", "")
-        if self.multi and chosen:
-            label = "%d.  %s" % (self.selected.index(opt.get("key")) + 1, label)
-        name = tk.Label(inner, text=label, bg=base, fg=T.TXT,
-                        font=T.font(10, "bold"), anchor="w")
-        name.pack(side="left")
-        meta = tk.Label(inner, text=opt.get("meta", ""), bg=base, fg=T.AMBER2,
+        barra = tk.Frame(row, bg=T.AMBER if escolhida else base, width=3)
+        barra.pack(side="left", fill="y")
+        corpo = tk.Frame(row, bg=base)
+        corpo.pack(side="left", fill="both", expand=True, padx=12, pady=8)
+
+        topo = tk.Frame(corpo, bg=base)
+        topo.pack(fill="x")
+        extra = None
+        if self.multi and escolhida:
+            extra = tk.Label(topo, text=str(self.selected.index(chave) + 1), bg=T.AMBER,
+                             fg=T.ON_ACCENT, font=T.mono_font(8, "bold"), width=2, pady=1)
+            extra.pack(side="left", padx=(0, 8))
+        swatch = opt.get("swatch")
+        if swatch:
+            for cor in swatch[:3]:
+                ponto = tk.Canvas(topo, width=13, height=13, bg=base, highlightthickness=0, bd=0)
+                ponto.pack(side="left", padx=(0, 3))
+                ponto.create_oval(1, 1, 12, 12, fill=cor, outline=T.mix(cor, T.BG, 0.45))
+            tk.Frame(topo, bg=base, width=8).pack(side="left")
+        nome = tk.Label(topo, text=opt.get("name", ""), bg=base, fg=T.TXT,
+                        font=T.font(10.5, "bold"), anchor="w")
+        nome.pack(side="left")
+        meta = tk.Label(topo, text=opt.get("meta", ""), bg=base, fg=T.AMBER2,
                         font=T.mono_font(9, "bold"), anchor="e")
         meta.pack(side="right")
-        sub = tk.Label(row, text=opt.get("sub", ""), bg=base, fg=T.MUTED,
-                       font=T.font(8), anchor="w", justify="left")
-        sub.pack(fill="x", padx=12, pady=(0, 8))
-        widgets = (row, inner, name, meta, sub)
-
-        def hover(on):
-            color = T.mix(base, "#ffffff", 0.05) if on else base
-            for w in widgets:
-                try:
-                    w.configure(bg=color)
-                except tk.TclError:
-                    pass
-
-        for w in widgets:
-            w.bind("<Enter>", lambda e: hover(True))
-            w.bind("<Leave>", lambda e: hover(False))
-            w.bind("<Button-1>", lambda e, k=opt.get("key"): self._pick(k))
+        pecas = [row, corpo, topo, nome, meta, barra]
+        sub_txt = opt.get("sub", "")
+        if sub_txt:
+            sub = tk.Label(corpo, text=sub_txt, bg=base, fg=T.MUTED,
+                           font=T.font(8.4), anchor="w", justify="left")
+            sub.pack(fill="x", pady=(2, 0))
+            pecas.append(sub)
+        if extra is not None:
+            pecas.append(extra)
+        self._ligar(pecas, opt, row)
         return row
 
+    def _ligar(self, pecas, opt, row):
+        def entrar(_e=None):
+            i = self._index_of(row)
+            if i >= 0:
+                self._highlight(i)
+
+        for w in pecas:
+            w.bind("<Enter>", entrar)
+            w.bind("<Button-1>", lambda e: self._pick(opt.get("key")))
+            if isinstance(w, tk.Label):
+                w.configure(cursor="hand2")
+
+    def _index_of(self, row):
+        for i, r in enumerate(self._rows):
+            if r["frame"] is row:
+                return i
+        return -1
+
+    def _pintar(self, frame, cor):
+        try:
+            frame.configure(bg=cor)
+        except tk.TclError:
+            return
+        try:
+            filhos = frame.winfo_children()
+        except tk.TclError:
+            return
+        for w in filhos:
+            if isinstance(w, tk.Canvas):
+                continue
+            self._pintar(w, cor)
+
+    def _highlight(self, i, scroll=False):
+        if not self._rows:
+            return
+        i = max(0, min(len(self._rows) - 1, i))
+        self._hi = i
+        for n, r in enumerate(self._rows):
+            chave = r["opt"].get("key")
+            escolhida = (chave in self.selected) if self.multi else (chave == self.current)
+            if n == i:
+                cor = T.mix(T.PANEL, T.AMBER, 0.16)
+            elif escolhida:
+                cor = T.mix(T.PANEL, T.AMBER, 0.10)
+            else:
+                cor = T.PANEL
+            self._pintar(r["frame"], cor)
+        if scroll:
+            self._scroll_to(self._rows[i]["frame"])
+
+    def _scroll_to(self, row):
+        try:
+            self.update_idletasks()
+            total = max(1, self.list.inner.winfo_reqheight())
+            vista = max(1, self.list.canvas.winfo_height())
+            topo = self.list.canvas.canvasy(0)
+            y = row.winfo_y()
+            h = row.winfo_height() or 54
+            if y < topo:
+                self.list.canvas.yview_moveto(y / total)
+            elif y + h > topo + vista:
+                self.list.canvas.yview_moveto(max(0.0, (y + h - vista) / total))
+        except tk.TclError:
+            pass
+
+    def _mover(self, passo):
+        if not self._rows:
+            return "break"
+        self._highlight(self._hi + passo, scroll=True)
+        return "break"
+
+    def _enter(self):
+        if 0 <= self._hi < len(self._rows):
+            self._pick(self._rows[self._hi]["opt"].get("key"))
+        elif self._rows:
+            self._pick(self._rows[0]["opt"].get("key"))
+        return "break"
+
+    def _update_foot(self):
+        if self.multi:
+            n = len(self.selected)
+            self.foot_lbl.configure(
+                text=("%d escolhida(s) · a ordem de seleção é a ordem da rota" % n) if n
+                else "Clica ou usa ↓ e Enter para marcar paragens",
+                fg=T.CYAN if n else T.DIM)
+        else:
+            self.foot_lbl.configure(text="↑ ↓ para navegar · Enter escolhe · Esc fecha", fg=T.DIM)
+
+    # ------------------------------------------------------------- escolher
+    def _visible_options(self):
+        return [r["opt"] for r in self._rows]
+
     def _pick(self, key):
+        if key is None:
+            return
         if self.multi:
             if key in self.selected:
                 self.selected.remove(key)
             else:
                 self.selected.append(key)
-            self._render(self._visible)
+            self._render(self._visible_options() or self.options)
+            self._update_foot()
             return
         cb = self.on_pick
-        self.destroy()
+        self._fechar()
         if cb:
             cb(key)
 
     def _limpar(self):
-        """Desmarca tudo de uma vez (a lista fica pronta a receber a nova rota)."""
         self.selected = []
-        self._render(self._visible)
+        self._render(self._visible_options() or self.options)
+        self._update_foot()
 
     def _apply(self):
-        cb = self.on_apply
-        known = {opt.get("key") for opt in self.options}
-        chosen = [k for k in self.selected if k in known]
-        self.destroy()
-        if cb:
-            cb(chosen)
+        if self.multi:
+            cb = self.on_apply or self.on_pick
+            conhecidas = {opt.get("key") for opt in self.options}
+            escolhidas = [k for k in self.selected if k in conhecidas]
+            self._fechar()
+            if cb:
+                cb(escolhidas)
+            return
+        chave = self.current
+        if 0 <= self._hi < len(self._rows):
+            chave = self._rows[self._hi]["opt"].get("key")
+        cb = self.on_pick
+        self._fechar()
+        if cb and chave is not None:
+            cb(chave)

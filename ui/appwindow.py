@@ -33,6 +33,7 @@ APP_DIR = (getattr(sys, "_MEIPASS", None)                       # executavel PyI
 SETTINGS_DIR = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "BusRouteStudio")
 SETTINGS_PATH = os.path.join(SETTINGS_DIR, "settings.json")
 EXPORT_DIR = os.path.join(os.environ.get("USERPROFILE") or os.path.expanduser("~"), "Documents", "BusRoute Studio")
+_FADE_FEITO = False          # o fade de entrada so acontece no primeiro arranque
 
 DEFAULTS = {
     "dlcs": [d for d, _ in DLC_ORDER],
@@ -42,6 +43,7 @@ DEFAULTS = {
     "depart": "08:00",
     "night": False,
     "terminals": True,
+    "theme": "midnight",
     "origin": "lisboa",
     "dest": "paris",
     "hmp_name": "",
@@ -238,7 +240,9 @@ class NavItem(tk.Canvas):
 class AppWindow:
     def __init__(self, root):
         self.root = root
+        root._app = self
         self.settings = self._load_settings()
+        T.set_theme(self.settings.get("theme") or "midnight")
         self.route = None
         self.tel = {"message": "procurando plugin"}
         self.live = {}
@@ -295,10 +299,53 @@ class AppWindow:
         r.bind("<Control-e>", lambda e: self._shortcut("export"))
         r.bind("<Control-Shift-E>", lambda e: self._shortcut("save"))
         r.bind("<F11>", lambda e: self._toggle_fullscreen())
+        # entrada da janela: fade suave so no primeiro arranque (a troca de
+        # tema reconstrói a app na mesma raiz e nao deve piscar)
+        global _FADE_FEITO
+        if not _FADE_FEITO:
+            _FADE_FEITO = True
+            try:
+                r.attributes("-alpha", 0.0)
+                r.after(40, self._fade_entrada, 0)
+            except Exception:
+                pass
+
+    def _fade_entrada(self, passo=0):
+        """Abertura suave: alpha 0 -> 1 com smoothstep em ~230 ms.
+
+        Movimentar a janela cabe ao SO; o que a app controla e a forma como
+        entra e sai do ecra, e um fade curto tira a sensacao de "pop".
+        """
+        try:
+            a = min(1.0, (passo + 1) / 14.0)
+            self.root.attributes("-alpha", a * a * (3 - 2 * a))
+            if passo < 13:
+                self.root.after(16, self._fade_entrada, passo + 1)
+        except tk.TclError:
+            pass
+
+    def _fade_saida(self, passo=0):
+        """Fecho suave: a janela desvanece (~150 ms) antes de sair."""
+        try:
+            a = max(0.0, 1.0 - (passo + 1) / 9.0)
+            self.root.attributes("-alpha", a)
+        except tk.TclError:
+            return
+        if passo < 8:
+            try:
+                self.root.after(16, self._fade_saida, passo + 1)
+            except tk.TclError:
+                return
+        try:
+            self.root.destroy()
+        except tk.TclError:
+            pass
 
     # --------------------------------------------------------- tipografia
     def _gfx_on(self):
         """Primeiro desenho do texto quando o motor antialiased ja responde."""
+        if not self._running:
+            return
         try:
             if not gfx.pronto():
                 self._gfx_after = self.root.after(250, self._gfx_on)
@@ -407,6 +454,8 @@ class AppWindow:
             out["coach"] = DEFAULTS["coach"]
         if out["style"] not in ("rapida", "cenica", "economica"):
             out["style"] = DEFAULTS["style"]
+        if out["theme"] not in T.THEMES:
+            out["theme"] = DEFAULTS["theme"]
         if out["pax"] < 10 or out["pax"] > 100:
             out["pax"] = DEFAULTS["pax"]
         valid = {c["id"] for c in CITIES}
@@ -439,9 +488,15 @@ class AppWindow:
         except Exception:
             pass
 
-    def _on_close(self):
+    def _parar(self):
+        """Para timers, feed e fios sem destruir a janela.
+
+        Serve o fecho normal e a troca de tema, que reconstroi a interface:
+        sem isto ficavam dois relogios e dois fios de telemetria a competir.
+        """
         self._running = False
-        for attr in ("_tick_after", "_init_after", "_ach_after", "_dark_after"):
+        for attr in ("_tick_after", "_init_after", "_ach_after", "_dark_after",
+                     "_gfx_after", "module"):
             ident = getattr(self, attr, None)
             if ident:
                 try:
@@ -453,8 +508,37 @@ class AppWindow:
             self._feed.stop()
         except Exception:
             pass
+
+    def _on_close(self):
+        self._parar()
         self._save_settings()
-        self.root.destroy()
+        self._fade_saida()
+
+    def aplicar_tema(self, nome):
+        """Troca a paleta e reconstroi a janela.
+
+        Os widgets leem ``T.BG``/``T.PANEL``/... no instante em que nascem, por
+        isso nao basta mudar as constantes: a janela antiga sai e uma nova
+        entra por cima da mesma raiz, com a rota e as paragens do settings.
+        """
+        if nome not in T.THEMES or nome == T.CURRENT:
+            return
+        self.settings["theme"] = nome
+        self._save_settings()
+        self._parar()
+        for filho in list(self.root.winfo_children()):
+            try:
+                filho.destroy()
+            except Exception:
+                pass
+        T.set_theme(nome)
+        T.init(self.root)
+        try:
+            self.root.configure(bg=T.BG)
+        except Exception:
+            pass
+        novo = AppWindow(self.root)
+        novo._toast("Tema %s aplicado." % T.theme_label(nome), "ok")
 
     # ------------------------------------------------------------ sidebar
     def _build_sidebar(self):
@@ -469,11 +553,11 @@ class AppWindow:
         logo.pack(side="left")
         T.round_rect(logo, 0, 0, 40, 40, 12, fill=T.AMBER, outline="")
         T.round_rect(logo, 0, 0, 40, 20, 12, fill=T.AMBER2, outline="")
-        T.round_rect(logo, 8, 11, 32, 28, 5, fill="#12151b", outline="")
+        T.round_rect(logo, 8, 11, 32, 28, 5, fill=T.ON_ACCENT, outline="")
         logo.create_rectangle(12, 15, 20, 20, fill=T.AMBER2, outline="")
         logo.create_rectangle(22, 15, 28, 20, fill=T.AMBER2, outline="")
-        logo.create_oval(11, 27, 17, 33, fill="#12151b", outline=T.AMBER)
-        logo.create_oval(23, 27, 29, 33, fill="#12151b", outline=T.AMBER)
+        logo.create_oval(11, 27, 17, 33, fill=T.ON_ACCENT, outline=T.AMBER)
+        logo.create_oval(23, 27, 29, 33, fill=T.ON_ACCENT, outline=T.AMBER)
         txt = tk.Frame(brand, bg=T.SIDEBAR)
         txt.pack(side="left", padx=(12, 0))
         tk.Label(txt, text="BusRoute", bg=T.SIDEBAR, fg=T.TXT, font=T.font(14, "bold")).pack(anchor="w")
@@ -523,12 +607,30 @@ class AppWindow:
             self.dlc_pills[dlc_id] = p
         self._refresh_dlc_pills()
 
+        tema = Pill(foot, text="\u25d0  " + T.theme_label(), command=self._pick_theme,
+                    height=30, fill=T.mix(T.SIDEBAR, "#ffffff", 0.05), hover=T.RAISE,
+                    fg=T.MUTED, font=T.font(8.6, "bold"), padx=12)
+        tema.pack(fill="x", pady=(0, 8))
+        self.tema_btn = tema
+
         box = tk.Frame(foot, bg=T.mix(T.SIDEBAR, "#ffffff", 0.035), highlightthickness=1,
                        highlightbackground=T.LINE)
         box.pack(fill="x")
         self.dot_game, self.lbl_game = self._status_row(box, "ETS2: a verificar…")
         self.dot_tel, self.lbl_tel = self._status_row(box, "Telemetria: a verificar…")
         self.dot_hmp, self.lbl_hmp = self._status_row(box, "HaulMP: a ligar…")
+
+    def _pick_theme(self):
+        """Escolhe o tema: a lista mostra as cores de cada um antes de aplicar."""
+        opcoes = [{"key": chave,
+                   "name": T.THEMES[chave]["label"],
+                   "sub": T.THEMES[chave]["hint"],
+                   "swatch": T.swatch(chave),
+                   "meta": "em uso" if chave == T.CURRENT else ""}
+                  for chave in T.ORDER]
+        ChoiceDialog(self.root, "Tema da aplicação", opcoes, current=T.CURRENT,
+                     subtitle="Troca as cores da janela toda; a rota e as paragens ficam como estão.",
+                     on_pick=self.aplicar_tema)
 
     def _status_row(self, parent, text):
         row = tk.Frame(parent, bg=T.mix(T.SIDEBAR, "#ffffff", 0.035))
@@ -545,10 +647,21 @@ class AppWindow:
 
     def _refresh_dlc_pills(self):
         owned = set(self.settings["dlcs"]) | {"base"}
+        nomes = dict(DLC_ORDER)
         for dlc_id, pill in self.dlc_pills.items():
             on = dlc_id in owned
+            nome = nomes.get(dlc_id, dlc_id)
+            # indicador de estado dentro do proprio pill: visto leva um check,
+            # o jogo base leva um ponto e o resto fica pronto a ser ligado
+            if on and dlc_id != "base":
+                pill.set_text("✓  " + nome)
+            elif dlc_id == "base":
+                pill.set_text("•  " + nome)
+            else:
+                pill.set_text("·  " + nome)
             pill.restyle(fill=T.mix(T.SIDEBAR, T.AMBER, 0.16) if on else T.mix(T.SIDEBAR, "#ffffff", 0.045),
-                         fg=T.AMBER2 if on else T.DIM)
+                         fg=T.AMBER2 if on else T.DIM,
+                         border=T.mix(T.SIDEBAR, T.AMBER, 0.38) if on else T.mix(T.SIDEBAR, "#ffffff", 0.07))
             pill._enabled = dlc_id != "base"
         self.dlc_count.configure(text=str(len(owned)))
 
@@ -612,8 +725,11 @@ class AppWindow:
         self.demo_btn = Pill(right, text="Modo demo", command=self._toggle_demo, height=34)
         self.demo_btn.pack(side="left", padx=(0, 8))
         self.hud_btn = Pill(right, text="Adicionar ao jogo", command=self._toggle_hud, height=32,
-                            fill=T.AMBER, hover=T.AMBER2, fg="#12151b", font=T.font(9.5, "bold"), padx=16)
+                            fill=T.AMBER, hover=T.AMBER2, fg=T.ON_ACCENT, font=T.font(9.5, "bold"), padx=16)
         self.hud_btn.pack(side="left")
+
+        # linha-guia fina por baixo do cabecalho: da estrutura sem pesar
+        tk.Frame(main, bg=T.LINE, height=1).pack(fill="x", padx=22, pady=(0, 12))
 
         self.content = tk.Frame(main, bg=T.BG)
         self.content.pack(fill="both", expand=True, padx=22, pady=(0, 18))
@@ -688,14 +804,15 @@ class AppWindow:
             self._hmp_refresh_text()
 
     # ------------------------------------------------------------- painel
-    def _panel(self, master, bg=T.PANEL):
+    def _panel(self, master, bg=None):
+        bg = bg or T.PANEL
         outer = tk.Frame(master, bg=T.LINE)
         inner = tk.Frame(outer, bg=bg)
         inner.pack(fill="both", expand=True, padx=1, pady=1)
         return outer, inner
 
-    def _label(self, master, text, size=7.5, color=T.DIM, weight="bold", **kw):
-        return tk.Label(master, text=text, bg=master.cget("bg"), fg=color,
+    def _label(self, master, text, size=7.5, color=None, weight="bold", **kw):
+        return tk.Label(master, text=text, bg=master.cget("bg"), fg=color or T.DIM,
                         font=T.font(size, weight), **kw)
 
     def _build_plan(self):
@@ -710,22 +827,37 @@ class AppWindow:
         form_outer.grid_propagate(False)
         form.configure(padx=16, pady=12)
 
-        self._label(form, "ORIGEM").pack(anchor="w")
-        self.combo_origin = ComboButton(form, command=lambda: self._pick_city("origin"))
-        self.combo_origin.pack(fill="x", pady=(6, 4))
+        # o trajeto vive dentro de um cartao unico: origem e destino deixam de
+        # ser dois botoes soltos e passam a ler-se como uma viagem (A -> B).
+        trajeto = tk.Frame(form, bg=T.PANEL2, highlightthickness=1, highlightbackground=T.LINE)
+        trajeto.pack(fill="x", pady=(8, 10))
+        topo = tk.Frame(trajeto, bg=T.PANEL2)
+        topo.pack(fill="x", padx=10, pady=(9, 0))
+        self._label(topo, "TRAJETO", 7.2, T.DIM).pack(side="left")
+        self.trajeto_lbl = self._label(topo, "", 7.2, T.DIM, "normal")
+        self.trajeto_lbl.pack(side="right")
+
+        self._label(trajeto, "ORIGEM", 7.2, T.DIM).pack(anchor="w", padx=10, pady=(8, 0))
+        self.combo_origin = ComboButton(trajeto, command=lambda: self._pick_city("origin"), bg=T.PANEL2)
+        self.combo_origin.pack(fill="x", padx=8, pady=(4, 0))
         self.combo_origin.configure(height=46)
 
-        swap = RBtn(form, text="⇅  Trocar origem / destino", command=self._swap, height=26, radius=8,
-                    fill=T.mix(T.PANEL, "#ffffff", 0.04), hover=T.RAISE, fg=T.MUTED,
-                    font=T.font(8, "bold"), padx=10)
-        swap.pack(anchor="w", pady=(0, 6))
+        swap_row = tk.Frame(trajeto, bg=T.PANEL2)
+        swap_row.pack(fill="x", padx=10, pady=3)
+        tk.Frame(swap_row, bg=T.LINE, height=1).pack(side="left", fill="x", expand=True)
+        swap = RBtn(swap_row, text="⇅", command=self._swap, width=26, height=22, radius=11,
+                    fill=T.RAISE, hover=T.LINE2, fg=T.MUTED, font=T.font(9, "bold"), padx=0)
+        swap.pack(side="left", padx=8)
+        tk.Frame(swap_row, bg=T.LINE, height=1).pack(side="left", fill="x", expand=True)
 
-        self._label(form, "DESTINO").pack(anchor="w")
-        self.combo_dest = ComboButton(form, command=lambda: self._pick_city("dest"))
-        self.combo_dest.pack(fill="x", pady=(6, 6))
+        self._label(trajeto, "DESTINO", 7.2, T.DIM).pack(anchor="w", padx=10)
+        self.combo_dest = ComboButton(trajeto, command=lambda: self._pick_city("dest"), bg=T.PANEL2)
+        self.combo_dest.pack(fill="x", padx=8, pady=(4, 9))
+        self.combo_dest.configure(height=46)
 
+        self._label(form, "PARAGENS INTERMÉDIAS").pack(anchor="w")
         stop_row = tk.Frame(form, bg=T.PANEL)
-        stop_row.pack(fill="x", pady=(0, 8))
+        stop_row.pack(fill="x", pady=(6, 8))
         self.stops_btn = RBtn(stop_row, text="Paragens intermédias", command=self._pick_stops, height=32, radius=9,
                               fill=T.mix(T.PANEL, T.CYAN, 0.14), hover=T.mix(T.PANEL, T.CYAN, 0.22), fg=T.CYAN,
                               font=T.font(8.5, "bold"))
@@ -786,7 +918,7 @@ class AppWindow:
         self.sw_stops.pack(side="left", padx=(6, 0))
 
         self.gen_btn = RBtn(form, text="Gerar rota", command=self._generate, height=44, radius=12,
-                            fill=T.AMBER, hover=T.AMBER2, fg="#12151b", font=T.font(11, "bold"))
+                            fill=T.AMBER, hover=T.AMBER2, fg=T.ON_ACCENT, font=T.font(11, "bold"))
         self.gen_btn.pack(fill="x", pady=(4, 6))
         self.rand_btn = RBtn(form, text="Surpreenda-me com uma rota", command=self._random, height=32,
                              radius=9, fill=T.mix(T.PANEL, "#ffffff", 0.04), hover=T.RAISE, fg=T.MUTED,
@@ -925,7 +1057,7 @@ class AppWindow:
         acts.pack(fill="x", padx=14, pady=(12, 12))
         self.save_btn = RBtn(acts, text="Implantar no save do jogo", command=self._open_save_dialog,
                               height=32, radius=8, fill=T.AMBER, hover=T.AMBER2,
-                              fg="#12151b", font=T.font(8.4, "bold"))
+                              fg=T.ON_ACCENT, font=T.font(8.4, "bold"))
         self.save_btn.pack(fill="x", pady=(0, 7))
         self.export_btn = RBtn(acts, text="Exportar rota (.txt)", command=self._export, height=30, radius=8,
                                fill=T.mix(T.PANEL, "#ffffff", 0.04), hover=T.RAISE, fg=T.MUTED,
@@ -959,7 +1091,15 @@ class AppWindow:
         return view
 
     def _city_options(self, cities):
-        return [{"key": c["id"], "name": c["name"], "sub": c["country"]} for c in cities]
+        """Cidades agrupadas por pais, com o codigo do pais a direita.
+
+        A ordem do dados de jogo nao serve para escolher: 238 cidades em
+        fila. Agrupar por pais e ordenar por nome deixa a lista legivel e
+        faz a pesquisa por "esp" encontrar Espanha no cabecalho.
+        """
+        ordenadas = sorted(cities, key=lambda c: (c.get("country", ""), c["name"]))
+        return [{"key": c["id"], "name": c["name"], "group": c.get("country", ""),
+                 "meta": c.get("cc", "")} for c in ordenadas]
 
     def _pick_truck_city(self, role, on_pick):
         other = self.settings.get("truck_dest" if role == "truck_origin" else "truck_origin")
@@ -1038,6 +1178,10 @@ class AppWindow:
             self.combo_origin.set(o["name"], o["country"].upper())
         if d:
             self.combo_dest.set(d["name"], d["country"].upper())
+        if hasattr(self, "trajeto_lbl"):
+            n = len([s for s in self.stops if s not in (o and o["id"], d and d["id"])])
+            self.trajeto_lbl.configure(
+                text="%d paragem%s" % (n, "" if n == 1 else "s") if n else "direto")
 
     def _owned_cities(self):
         return cities_for_dlcs(self.settings.get("dlcs") or ["base"])
@@ -1048,7 +1192,8 @@ class AppWindow:
         current = self.settings.get(role)
         hint = "Origem do serviço" if role == "origin" else "Destino do serviço"
         ChoiceDialog(self.root, hint, self._city_options(cities), current=current,
-                     subtitle="Escreve para procurar e clica na cidade.",
+                     subtitle="Escreve para procurar, ↑ ↓ para andar e Enter para escolher.",
+                     width=680, height=650,
                      on_pick=lambda cid: self._on_city(role, cid))
 
     def _pick_stops(self):
@@ -1056,7 +1201,8 @@ class AppWindow:
         cities = [c for c in self._owned_cities() if c["id"] not in (origin, dest)]
         ChoiceDialog(self.root, "Paragens intermédias", self._city_options(cities),
                      current=[s for s in self.stops if s not in (origin, dest)], multi=True,
-                     subtitle="Clica para marcar ou desmarcar. A ordem de seleção é a ordem da rota.",
+                     subtitle="A ordem em que marcas é a ordem da rota: 1, 2, 3...",
+                     width=680, height=660,
                      on_apply=self._apply_stops)
 
     def _apply_stops(self, ids):
@@ -1652,7 +1798,7 @@ class AppWindow:
         tools = tk.Frame(head, bg=T.BG)
         tools.pack(side="right", padx=(12, 0))
         RBtn(tools, text="Abrir no browser", command=self._hmp_open_browser,
-             height=34, radius=9, fill=T.AMBER, hover=T.AMBER2, fg="#12151b",
+             height=34, radius=9, fill=T.AMBER, hover=T.AMBER2, fg=T.ON_ACCENT,
              font=T.font(9, "bold"), padx=16).pack(side="right")
 
         # resumo do servidor: quantos jogadores e onde
@@ -1699,7 +1845,7 @@ class AppWindow:
                        height=30, radius=8, padx=12,
                        fill=T.AMBER if ativo else T.mix(T.PANEL, "#ffffff", 0.05),
                        hover=T.AMBER2 if ativo else T.RAISE,
-                       fg="#12151b" if ativo else T.MUTED, font=T.font(8, "bold"))
+                       fg=T.ON_ACCENT if ativo else T.MUTED, font=T.font(8, "bold"))
             btn.pack(anchor="w", padx=16, pady=(0, 6))
             self._hmp_server_btns[chave] = btn
 
@@ -1720,7 +1866,7 @@ class AppWindow:
             ativo = nome == chave
             try:
                 btn.configure(fill=T.AMBER if ativo else T.mix(T.PANEL, "#ffffff", 0.05),
-                              fg="#12151b" if ativo else T.MUTED)
+                              fg=T.ON_ACCENT if ativo else T.MUTED)
             except Exception:
                 pass
         self._hmp_refresh_text()
@@ -2263,7 +2409,7 @@ class AppWindow:
     def _hud_closed(self):
         self.hud = None
         self.hud_btn.set_text("Adicionar ao jogo")
-        self.hud_btn.restyle(fill=T.AMBER, fg="#12151b")
+        self.hud_btn.restyle(fill=T.AMBER, fg=T.ON_ACCENT)
         self._hud_note("")
 
     def _open_save_dialog(self):
