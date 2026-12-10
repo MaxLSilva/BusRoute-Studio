@@ -47,15 +47,9 @@ class CoresTest(unittest.TestCase):
 
 
 class ComponentesTest(unittest.TestCase):
-    # dialogo de save ainda usa grab (pendente: rever com o agente de ecras);
-    # qualquer ficheiro novo que apareca com grab falha o teste.
-    GRAB_CONHECIDO = {"savedialog.py"}
-
     def test_sem_grab_set(self):
         # neste Tk 9/Windows um grab no Toplevel rebenta o processo ao fechar
         for caminho in _ficheiros():
-            if caminho.name in self.GRAB_CONHECIDO:
-                continue
             self.assertNotIn("grab_set(", caminho.read_text(encoding="utf-8"), caminho.name)
 
     def test_sem_cores_congeladas_nos_omissos(self):

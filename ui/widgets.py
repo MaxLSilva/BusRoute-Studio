@@ -948,6 +948,12 @@ class ChoiceDialog(tk.Toplevel):
         self._rows = []          # linhas selecionaveis, na ordem do ecra
         self._hi = -1            # linha em foco pelo teclado
         self._empty_row = None
+        self._grupos = []        # cabecalhos de grupo, para nao acumularem
+        self._geracao = 0        # invalida lotes de render antigos
+        self._lote_id = None
+        self._fila = []
+        self._fila_i = 0
+        self._parent = None
         if multi:
             if isinstance(current, (list, tuple, set)):
                 self.selected = [k for k in current]
@@ -1044,6 +1050,19 @@ class ChoiceDialog(tk.Toplevel):
     def _ao_destruir(self, evento):
         if evento.widget is not self:
             return
+        self._cancelar_lote()
+        # Callbacks pendentes de fecho: se o Toplevel for destruido por fora
+        # (fecho da janela principal, testes) tem de sair da fila do Tk, senao
+        # correm contra um interprete morto -- "invalid command name" e, no Tk 9
+        # do Windows, access violation.
+        for attr in ("_desmonte_id", "_apagar_id"):
+            ident = getattr(self, attr, None)
+            if ident is not None:
+                try:
+                    self.after_cancel(ident)
+                except tk.TclError:
+                    pass
+                setattr(self, attr, None)
         try:
             if self.grab_current() is self:
                 self.grab_release()
@@ -1066,11 +1085,43 @@ class ChoiceDialog(tk.Toplevel):
         except tk.TclError:
             pass
         try:
-            self.after_idle(self._destruir)
+            self._desmonte_id = self.after_idle(self._destruir)
         except tk.TclError:
             self._destruir()
 
+    # Linhas apagadas por ciclo ao fechar. Destruir as 236 cidades de uma so
+    # vez custava ~1 s de event loop parado: a janela desaparecia, mas o ecra
+    # ficava congelado. Em lotes a janela ja nao esta a vista e o Tk respira.
+    APAGAR = 14
+
     def _destruir(self):
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        pendentes = [r["frame"] for r in self._rows]
+        self._rows = []
+        pendentes.extend(self._grupos)
+        self._grupos = []
+        self._fila = []
+        self._fila_i = 0
+        self._apagar(pendentes)
+
+    def _apagar(self, pendentes):
+        for widget in pendentes[:self.APAGAR]:
+            try:
+                widget.destroy()
+            except tk.TclError:
+                pass
+        del pendentes[:self.APAGAR]
+        if pendentes:
+            try:
+                self._apagar_id = self.after(1, lambda: self._apagar(pendentes))
+            except tk.TclError:
+                pass
+            return
+        self._apagar_id = None
         try:
             self.destroy()
         except tk.TclError:
@@ -1107,30 +1158,40 @@ class ChoiceDialog(tk.Toplevel):
         self._render(keep)
 
     # --------------------------------------------------------------- lista
+    # Linhas construidas por ciclo do Tk. As 238 cidades de uma vez custavam
+    # ~1 s de event loop parado (o seletor parecia abrir "em camera lenta" e os
+    # temas claros ainda pagavam a repintura toda); em lotes pequenos a lista
+    # aparece preenchida a vista e o Tk respira entre eles.
+    LOTE = 9
+
     def _render(self, options):
+        self._geracao += 1
+        geracao = self._geracao
+        self._cancelar_lote()
         for row in self._rows:
             row["frame"].destroy()
         self._rows = []
+        for rotulo in self._grupos:
+            rotulo.destroy()
+        self._grupos = []
         self._hi = -1
         if self._empty_row is not None:
             self._empty_row.destroy()
             self._empty_row = None
 
-        parent = self.list.inner
+        self._parent = self.list.inner
+        self._fila = []
         grupo_atual = object()
         for opt in options:
             grupo = opt.get("group")
             if grupo and grupo != grupo_atual:
-                tk.Label(parent, text=str(grupo).upper(), bg=T.BG, fg=T.DIM,
-                         font=T.font(7.4, "bold"), anchor="w").pack(
-                             fill="x", padx=6, pady=(14, 8))
+                self._fila.append(("grupo", str(grupo).upper()))
                 grupo_atual = grupo
-            row = self._row(parent, opt)
-            row.pack(fill="x", pady=(0, 3))
-            self._rows.append({"frame": row, "opt": opt})
+            self._fila.append(("opt", opt))
+        self._fila_i = 0
 
         if not options:
-            self._empty_row = tk.Label(parent, text=self.empty_text, bg=T.BG, fg=T.DIM,
+            self._empty_row = tk.Label(self._parent, text=self.empty_text, bg=T.BG, fg=T.DIM,
                                        font=T.font(9.5))
             self._empty_row.pack(pady=26)
 
@@ -1140,14 +1201,53 @@ class ChoiceDialog(tk.Toplevel):
             self.count.configure(text="%d de %d opções" % (len(options), len(self.options)))
         self.total.configure(text="%d" % len(self.options))
         self._update_foot()
-        if self._rows:
-            alvo = 0
-            if not self.multi and self.current is not None:
-                for i, r in enumerate(self._rows):
-                    if r["opt"].get("key") == self.current:
-                        alvo = i
-                        break
-            self._highlight(alvo, scroll=True)
+        self._pintar_lote(geracao)
+
+    def _cancelar_lote(self):
+        if self._lote_id is None:
+            return
+        try:
+            self.after_cancel(self._lote_id)
+        except tk.TclError:
+            pass
+        self._lote_id = None
+
+    def _pintar_lote(self, geracao):
+        self._lote_id = None
+        if geracao != self._geracao:
+            return
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        fim = min(len(self._fila), self._fila_i + self.LOTE)
+        while self._fila_i < fim:
+            tipo, dado = self._fila[self._fila_i]
+            self._fila_i += 1
+            if tipo == "grupo":
+                rotulo = tk.Label(self._parent, text=dado, bg=T.BG, fg=T.DIM,
+                                  font=T.font(7.4, "bold"), anchor="w")
+                rotulo.pack(fill="x", padx=6, pady=(14, 8))
+                self._grupos.append(rotulo)
+            else:
+                row = self._row(self._parent, dado)
+                row.pack(fill="x", pady=(0, 3))
+                self._rows.append({"frame": row, "opt": dado})
+        if self._fila_i >= len(self._fila):
+            if self._rows and self._hi < 0:
+                alvo = 0
+                if not self.multi and self.current is not None:
+                    for i, r in enumerate(self._rows):
+                        if r["opt"].get("key") == self.current:
+                            alvo = i
+                            break
+                self._highlight(alvo, scroll=True)
+            return
+        try:
+            self._lote_id = self.after(1, lambda: self._pintar_lote(geracao))
+        except tk.TclError:
+            self._lote_id = None
 
     def _row(self, parent, opt):
         chave = opt.get("key")
@@ -1239,13 +1339,30 @@ class ChoiceDialog(tk.Toplevel):
                 cor = T.mix(T.PANEL, T.AMBER, 0.10)
             else:
                 cor = T.PANEL
-            self._pintar(r["frame"], cor)
+            if r.get("cor") != cor:      # so repinta quem muda de cor
+                r["cor"] = cor
+                self._pintar(r["frame"], cor)
         if scroll:
             self._scroll_to(self._rows[i]["frame"])
 
     def _scroll_to(self, row):
+        """Leva a linha realcada a view, sem gelar a interface.
+
+        O update_idletasks() que estava aqui corria TODAS as tarefas pendentes
+        do Tk -- os lotes de linhas, a rede, o que houvesse -- e a abertura do
+        dialogo gelava a janela 2 a 5 s. O after_idle devolve a leitura da
+        geometria para um momento de folga do event loop, sem obrigar ninguem
+        a sincronizar o mundo inteiro.
+        """
         try:
-            self.update_idletasks()
+            self.after_idle(self._scroll_agora, row)
+        except tk.TclError:
+            pass
+
+    def _scroll_agora(self, row):
+        try:
+            if not self.winfo_exists():
+                return
             total = max(1, self.list.inner.winfo_reqheight())
             vista = max(1, self.list.canvas.winfo_height())
             topo = self.list.canvas.canvasy(0)

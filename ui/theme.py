@@ -129,6 +129,7 @@ def init(root, theme=None):
     if theme:
         set_theme(theme)
     MONO = _pick_mono()
+    _fontes.clear()          # os objetos Font ficam presos a raiz antiga
     try:
         root.option_add("*Font", font(9))
     except Exception:
@@ -150,12 +151,44 @@ def mono_font(size, weight="normal"):
     return font(size, weight, MONO)
 
 
+_fontes = {}
+
+
+def _fonte(spec):
+    """Objeto Font em cache por especificação.
+
+    tkfont.Font(font=spec) paga uma ida e volta ao Tcl em cada chamada; as
+    construções de vista chamam measure centenas de vezes, e era aí que ia
+    uma boa parte dos ~1 s por aba. O cache vale para toda a aplicação e é
+    limpo no init (a raiz nova não partilha interpretadores com a antiga).
+    """
+    f = _fontes.get(spec)
+    if f is None:
+        f = tkfont.Font(font=spec)
+        _fontes[spec] = f
+    return f
+
+
 def measure(spec, text):
-    return tkfont.Font(font=spec).measure(text)
+    try:
+        return _fonte(spec).measure(text)
+    except tk.TclError:
+        _fontes.pop(spec, None)
+        try:
+            return _fonte(spec).measure(text)
+        except Exception:
+            return 0
 
 
 def linespace(spec):
-    return tkfont.Font(font=spec).metrics("linespace")
+    try:
+        return _fonte(spec).metrics("linespace")
+    except tk.TclError:
+        _fontes.pop(spec, None)
+        try:
+            return _fonte(spec).metrics("linespace")
+        except Exception:
+            return 12
 
 
 def mix(c1, c2, t):

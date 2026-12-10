@@ -2,11 +2,23 @@
 from __future__ import annotations
 
 import math
+import threading
+import time
 import tkinter as tk
 
+from busroute import gamemap, roadnet
+
+from . import gfx
 from . import theme as T
 
 GRID_STEPS = (0.25, 0.5, 1, 2.5, 5, 10, 20)
+
+# estilo das estradas reais por baixo da rota (sutil: a rota manda no ecra)
+ESTILO_ESTRADAS = {
+    "freeway": (0.30, 1.7),
+    "divided": (0.18, 1.3),
+    "local": (0.09, 1.0),
+}
 
 
 class MapView(tk.Canvas):
@@ -25,8 +37,15 @@ class MapView(tk.Canvas):
         self._marker_items = []
         self._marker_pos = None
         self._dash = 0
+        self._poll_id = None
         self._pulse = 0.0
         self._anim = None
+        self._estradas = None          # TileCache do HaulMP (estradas reais)
+        self._xy_estrada = None        # polilinha da rota sobre as vias reais
+        self._comp_estrada = []        # km cumulativos da polilinha na estrada
+        self._traco_gen = 0
+        self._estrada_gen = 0
+        self._estrada_worker = None
         self.bind("<Configure>", self._on_configure)
         self.bind("<Destroy>", self._on_destroy)
 
@@ -36,8 +55,12 @@ class MapView(tk.Canvas):
         self._cities = cities or []
         self._progress = 0.0
         self._marker_pos = None
+        self._xy_estrada = None
+        self._comp_estrada = []
+        self._traco_gen += 1
         self._draw()
         self._start_anim()
+        self._lancar_tracado()
 
     def set_hover(self, _event=None):
         """O condition de hover do BaseMap: aqui o desenho basta ser preciso."""
@@ -52,7 +75,27 @@ class MapView(tk.Canvas):
 
     def clear(self):
         self._route = None
+        self._xy_estrada = None
+        self._comp_estrada = []
+        self._traco_gen += 1
         self.delete("all")
+
+    def attach_basemap(self, provider):
+        """Liga as estradas reais do HaulMP (busroute.gamemap.TileCache).
+
+        O mapa passa a desenhar as vias do jogo por baixo da rota e o traco
+        da rota assenta na malha real: quando os tiles chegam, o traco volta
+        a desenhar-se sobre as estradas, sem reinicios nem piscadelas.
+        """
+        if provider is None or provider is getattr(self, "_estradas", None):
+            return
+        self._estradas = provider
+        self._traco_gen += 1
+        self._xy_estrada = None
+        self._comp_estrada = []
+        if self._route:
+            self._draw()
+            self._lancar_tracado()
 
     # ------------------------------------------------------------- ciclo
     def _on_configure(self, event):
@@ -75,6 +118,8 @@ class MapView(tk.Canvas):
     def _on_destroy(self, event):
         if event.widget is not self:
             return
+        self._estrada_gen += 1          # o fio do tracado sai sem tocar no Tk
+        self._traco_gen += 1
         self._stop_anim()
         if self._pending is not None:
             try:
@@ -169,6 +214,7 @@ class MapView(tk.Canvas):
             return cy - (y - oy) / sy
 
         self._draw_grid(w, h, X, Y, XL, YL, min(sx, sy))
+        self._draw_roads_reais(w, h, X, Y, XL, YL)
 
         for c in self._cities:
             x, y = X(c["lon"]), Y(c["lat"])
@@ -181,32 +227,80 @@ class MapView(tk.Canvas):
         xy = [(X(p["lon"]), Y(p["lat"])) for p in pts]
         self._xy = xy
         self._pts = pts
-        flat = [c for pt in xy for c in pt]
+        # Com estradas reais ligadas, o traco da rota segue as vias do jogo;
+        # os pontos e as etiquetas continuam nos sitios exatos das cidades.
+        xy_traco = self._xy_estrada or xy
+        flat = [c for pt in xy_traco for c in pt]
 
         if len(flat) >= 4:
-            n = len(xy) - 1
-            for i in range(n):
-                t = (i + 0.5) / max(1, n)
-                color = (T.mix(T.GREEN, T.AMBER, t * 2.2) if t < 0.45
-                         else T.mix(T.AMBER, T.ORANGE, (t - 0.45) * 1.9))
-                self.create_line(*xy[i], *xy[i + 1], fill=T.mix(self._bg, color, 0.30), width=9,
-                                 capstyle="round", joinstyle="round")
-            for i in range(n):
-                t = (i + 0.5) / max(1, n)
-                color = (T.mix(T.GREEN, T.AMBER, t * 2.2) if t < 0.45
-                         else T.mix(T.AMBER, T.ORANGE, (t - 0.45) * 1.9))
-                self.create_line(*xy[i], *xy[i + 1], fill=color, width=3, capstyle="round",
-                                 joinstyle="round")
+            foto = self._foto_rota(xy_traco, w, h)
+            if foto is not None:
+                self._rota_foto = foto
+                self.create_image(0, 0, image=foto, anchor="nw")
+            else:
+                # sem motor grafico: o Tk desenha como sempre fez
+                n = len(xy) - 1
+                for i in range(n):
+                    t = (i + 0.5) / max(1, n)
+                    color = (T.mix(T.GREEN, T.AMBER, t * 2.2) if t < 0.45
+                             else T.mix(T.AMBER, T.ORANGE, (t - 0.45) * 1.9))
+                    self.create_line(*xy[i], *xy[i + 1], fill=T.mix(self._bg, color, 0.30), width=9,
+                                     capstyle="round", joinstyle="round")
+                for i in range(n):
+                    t = (i + 0.5) / max(1, n)
+                    color = (T.mix(T.GREEN, T.AMBER, t * 2.2) if t < 0.45
+                             else T.mix(T.AMBER, T.ORANGE, (t - 0.45) * 1.9))
+                    self.create_line(*xy[i], *xy[i + 1], fill=color, width=3, capstyle="round",
+                                     joinstyle="round")
             # a linha tracejada e smooth (curvas calculadas pelo Tk a cada pintura)
             self._dash_item = self.create_line(*flat, fill=T.mix(self._bg, "#ffffff", 0.55),
                                                dash=(2, 24), width=1.3, capstyle="round")
             self.itemconfigure(self._dash_item, dashoffset=self._dash)
-            self._draw_chevrons(xy)
+            self._draw_chevrons(xy_traco)
 
         self._draw_points(pts, xy, w)
         self._draw_labels(pts, xy, w, h)
         self._draw_chrome(w, h)
         self._draw_marker()
+
+    def _foto_rota(self, xy, w, h):
+        """Tracado renderizado pelo motor GDI+ (antialiasing de verdade).
+
+        Devolve um PhotoImage com o brilho e o traco do percurso, ou None se o
+        motor nao estiver pronto (nesse caso o Tk desenha como sempre fez).
+        Fica em cache: so muda quando a rota ou o tamanho mudam, por isso a
+        animacao do marcador continua a ser a unica coisa a repaint por frame.
+        """
+        if not gfx.pronto() or len(xy) < 2:
+            return None
+        r = self._route or {}
+        chave = (w, h, r.get("id"), r.get("total_km"), len(xy), self._traco_gen,
+                 int(xy[0][0]), int(xy[0][1]), int(xy[-1][0]), int(xy[-1][1]))
+        if getattr(self, "_foto_chave", None) == chave:
+            return getattr(self, "_rota_foto", None)
+        n = len(xy) - 1
+        # fatias de ~30 segmentos: gradiente suave com poucas idas ao motor
+        por = max(1, (n + 29) // 30)
+        passes = ((10.0, 0.20), (5.5, 0.50), (3.0, 1.0))
+        lista = []
+        for largura, mistura in passes:
+            for i in range(0, n, por):
+                fatia = xy[i:i + por + 1]
+                if len(fatia) < 2:
+                    continue
+                t = min(1.0, (i + (len(fatia) - 1) / 2.0) / max(1, n))
+                cor = (T.mix(T.GREEN, T.AMBER, t * 2.2) if t < 0.45
+                       else T.mix(T.AMBER, T.ORANGE, (t - 0.45) * 1.9))
+                if mistura < 1.0:
+                    cor = T.mix(self._bg, cor, mistura)
+                d = "M %.1f %.1f" % fatia[0] + "".join(" L %.1f %.1f" % pt for pt in fatia[1:])
+                lista.append(("forma", d, None, cor, largura))
+        foto = gfx.gerar_quadro(lista, w, h)
+        if foto is None:
+            return None
+        self._foto_chave = chave
+        self._rota_foto = foto
+        return foto
 
     def _bounds(self):
         pts = self._route["points"]
@@ -338,6 +432,146 @@ class MapView(tk.Canvas):
             self.create_line(sx, h - 22, sx, h - 14, fill=T.mix(self._bg, T.MUTED, 0.9), width=1.2)
         self.create_text(bx + bar / 2, h - 26, text=f"{bar_km} km", anchor="s", fill=T.DIM, font=T.font(7.5))
 
+    # ------------------------------------------------- estradas reais (HaulMP)
+    def _draw_roads_reais(self, w, h, X, Y, XL, YL):
+        """Estradas verdadeiras do ETS2 (tiles vectoriais do HaulMP) por baixo.
+
+        Os tracos passam pela mesma projecao X/Y da rota, por isso o assente
+        e milimetrico. Os tiles chegam em fio de fundo: quem falta pede-se e
+        a vista repinta sozinha quando a materia chega (nunca bloqueia).
+        """
+        provider = self._estradas
+        if provider is None or not self._route:
+            return
+        ppd = abs(X(1.0) - X(0.0))
+        if ppd <= 0:
+            return
+        try:
+            z = int(round(math.log2(max(1e-6, ppd * 360.0 / 220.0))))
+        except ValueError:
+            z = 9
+        z = max(4, min(gamemap.MAX_ZOOM_SERVIDO, z))
+        lon0, lon1 = sorted((XL(0), XL(w)))
+        lat0, lat1 = sorted((YL(0), YL(h)))
+        caixa = provider.tiles_of(lon0 - 0.06, lon1 + 0.06, lat0 - 0.06, lat1 + 0.06, z)
+        while len(caixa) > 30 and z > 4:
+            z -= 1
+            caixa = provider.tiles_of(lon0 - 0.06, lon1 + 0.06, lat0 - 0.06, lat1 + 0.06, z)
+        if not caixa:
+            return
+        tiles = []
+        faltam = False
+        for tx, ty in caixa:
+            geoms = provider.peek(z, tx, ty, disco=False)  # so memoria: nunca trava
+            if geoms:
+                tiles.append(geoms)
+            else:
+                faltam = True
+                provider.request(z, tx, ty)
+        self._base_pendente = faltam
+        if not tiles:
+            self._armar_poll()
+            return
+        estradas, _, _ = gamemap.collect(tiles)
+        bg = self._bg
+        for cls, aneis in estradas:
+            mistura, largura = ESTILO_ESTRADAS.get(cls, (0.09, 1.0))
+            cor = T.mix(bg, "#ffffff", mistura)
+            for anel in aneis:
+                if len(anel) < 2:
+                    continue
+                plano = [c for lon, lat in anel for c in (X(lon), Y(lat))]
+                self.create_line(*plano, fill=cor, width=largura, capstyle="round",
+                                 joinstyle="round", tags="estradas")
+        if faltam:
+            self._armar_poll()
+
+    def _armar_poll(self):
+        if self._poll_id is not None:
+            return
+        try:
+            self._poll_id = self.after(380, self._poll_estradas)
+        except tk.TclError:
+            self._poll_id = None
+
+    def _poll_estradas(self):
+        self._poll_id = None
+        try:
+            if not self.winfo_exists() or self._estradas is None or not self._route:
+                return
+        except tk.TclError:
+            return
+        if getattr(self, "_base_pendente", False):
+            self._draw()
+
+    # ------------------------------------------------ traco sobre as estradas
+    def _lancar_tracado(self):
+        """Constroi, em fio de fundo, o traco da rota por cima das estradas."""
+        if self._estradas is None or not self._route:
+            return
+        pontos = [(p["lon"], p["lat"]) for p in self._route["points"]
+                  if p.get("kind") != "via" or p.get("stop") or p.get("forced")]
+        if len(pontos) < 2:
+            return
+        self._estrada_gen += 1
+        t = threading.Thread(target=self._tracar_estrada,
+                             args=(self._estrada_gen, self._route.get("id"), pontos),
+                             daemon=True)
+        self._estrada_worker = t
+        t.start()
+
+    def _tracar_estrada(self, gen, rota_id, pontos):
+        """Fio de fundo: espera os tiles, monta o grafo e calcula o traco."""
+        provider = self._estradas
+        if provider is None:
+            return
+        lons = [p[0] for p in pontos]
+        lats = [p[1] for p in pontos]
+        margem = 0.08
+        z, caixa = 4, []
+        for zz in range(gamemap.MAX_ZOOM_SERVIDO, 3, -1):
+            caixa = gamemap.tiles_for(min(lons) - margem, max(lons) + margem,
+                                      min(lats) - margem, max(lats) + margem, zz)
+            if len(caixa) <= 30:
+                z = zz
+                break
+        if not caixa:
+            return
+        prazo = time.time() + 30.0
+        geoms = []
+        for tx, ty in caixa:
+            g = provider.get(z, tx, ty)
+            while g is None and time.time() < prazo:
+                provider.request(z, tx, ty)
+                time.sleep(0.3)
+                if gen != self._estrada_gen:
+                    return
+                g = provider.get(z, tx, ty)
+            if gen != self._estrada_gen:
+                return
+            geoms.append(g)
+        rede = roadnet.construir(geoms)
+        if rede.total_nos() < 20:
+            return
+        linha = roadnet.traco_na_estrada(rede, pontos)
+        if linha is None or len(linha) < 2:
+            return
+        try:
+            self.after(0, self._estrada_pronta, gen, rota_id, linha)
+        except tk.TclError:
+            pass
+
+    def _estrada_pronta(self, gen, rota_id, linha):
+        if gen != self._estrada_gen or not self._route or self._route.get("id") != rota_id:
+            return
+        comp = [0.0]
+        for (a, b) in zip(linha, linha[1:]):
+            comp.append(comp[-1] + roadnet.km_entre(a[0], a[1], b[0], b[1]))
+        self._xy_estrada = linha
+        self._comp_estrada = comp
+        self._traco_gen += 1
+        self._draw()
+
     # ------------------------------------------------------------ marcador
     def _draw_marker(self):
         for item in self._marker_items:
@@ -350,6 +584,25 @@ class MapView(tk.Canvas):
         if not self._route or len(self._xy) < 2:
             return
         pts = self._pts
+        comp = self._comp_estrada
+        if comp and self._xy_estrada and len(comp) >= 2:
+            # sobre as estradas reais: o marcador anda pelo comprimento real da via
+            alvo = self._progress * comp[-1]
+            for i in range(len(comp) - 1):
+                if comp[i] <= alvo <= comp[i + 1] or i == len(comp) - 2:
+                    t = (alvo - comp[i]) / max(1e-6, comp[i + 1] - comp[i])
+                    x = self._xy_estrada[i][0] + (self._xy_estrada[i + 1][0] - self._xy_estrada[i][0]) * t
+                    y = self._xy_estrada[i][1] + (self._xy_estrada[i + 1][1] - self._xy_estrada[i][1]) * t
+                    self._marker_pos = (x, y)
+                    break
+            else:
+                return
+            ring = self.create_oval(x - 8, y - 8, x + 8, y + 8, fill="",
+                                    outline=T.mix(self._bg, T.CYAN, 0.55), tags="mk")
+            dot = self.create_oval(x - 4.2, y - 4.2, x + 4.2, y + 4.2, fill=T.CYAN,
+                                   outline=self._bg, width=1.4, tags="mk")
+            self._marker_items = [ring, dot]
+            return
         total = sum(pts[i + 1]["km_from_start"] - pts[i]["km_from_start"] for i in range(len(pts) - 1)) or 1
         target = self._progress * total
         for i in range(len(pts) - 1):

@@ -12,7 +12,7 @@ import tkinter as tk
 import webbrowser
 
 from busroute import achievements as ACH
-from busroute import goals, haulmp, registo, telemetry
+from busroute import goals, gamemap, haulmp, registo, telemetry
 from busroute.data import CITIES, COACHES, DLC_ORDER, cities_for_dlcs, fmt_clock
 from busroute.router import plan_route, random_trip
 
@@ -210,7 +210,7 @@ class NavItem(tk.Canvas):
                          fill=T.mix(T.SIDEBAR, "#ffffff", 0.045 * self._ht), outline="")
         color = T.AMBER2 if self.active else (T.TXT if self.hover else T.MUTED)
         x, y = 16, h / 2
-        if self._gfx_ok():
+        if self._gfx_ok() and not getattr(self, "_sem_imagem", False):
             # traco do icone e texto desenhados pelo motor grafico (suavizado).
             # O motor so fica pronto ~1 s depois de arrancar; se ele responder
             # agora e ainda nao ha fotografias, redesenha-se uma vez.
@@ -221,11 +221,21 @@ class NavItem(tk.Canvas):
                 self._cache = (ciclo, gfx.foto_icone(self.icon, color, 19),
                                gfx.foto_texto(self.title, T.FAMILY, 13, 1 if self.active else 0, color))
             _, icone, foto = self._cache
-            if icone is not None:
-                self.create_image(x, y, image=icone, anchor="center")
-            if foto is not None:
-                self.create_image(38, y, image=foto, anchor="w")
-            else:
+            try:
+                if icone is not None:
+                    self.create_image(x, y, image=icone, anchor="center")
+                if foto is not None:
+                    self.create_image(38, y, image=foto, anchor="w")
+                else:
+                    self.create_text(38, y, text=self.title, anchor="w", fill=color,
+                                     font=T.font(10, "bold" if self.active else "normal"))
+            except tk.TclError:
+                # imagem de uma raiz Tk que ja morreu (testes, troca de tema):
+                # esquece o cache, nao volta a pedir imagens e cai no traco do
+                # proprio Tk (pedir outra vez em idle era um ciclo sem fim)
+                self._cache = None
+                self._sem_imagem = True
+                self._icone_tk(color, x, y)
                 self.create_text(38, y, text=self.title, anchor="w", fill=color,
                                  font=T.font(10, "bold" if self.active else "normal"))
         else:
@@ -235,6 +245,120 @@ class NavItem(tk.Canvas):
         if self.key == "live" and getattr(self, "live_on", False):
             self.create_oval(w - 18, h / 2 - 3, w - 12, h / 2 + 3, fill=T.GREEN, outline="")
 
+
+class ThemeButton(Pill):
+    """Botão de tema com a miniatura das 3 cores do tema atual.
+
+    A miniatura são três círculos num espaço de 40x14 à esquerda do texto,
+    desenhados no próprio canvas do botão depois do desenho normal do Pill;
+    o texto desloca-se para a direita para não ficar por baixo dela.
+    """
+
+    SWATCH_W = 64          # 40 de miniatura + 24 de folga ate ao texto
+
+    def __init__(self, master, cores, *a, **kw):
+        self._cores = tuple(cores)[:3]
+        super().__init__(master, *a, **kw)
+        # espaco extra para a miniatura + o desvio do texto
+        self._base_w += self.SWATCH_W
+        self.configure(width=self._base_w)
+
+    def _draw(self):
+        super()._draw()
+        try:
+            if not self.winfo_exists():
+                return
+            w = self.winfo_width() or self._base_w
+            h = self.winfo_height() or 34
+        except tk.TclError:
+            return
+        for item in self.find_all():
+            if self.type(item) == "text":
+                # alinhado com a miniatura (nao centrado no botao inteiro):
+                # a 232 px o nome ficava a 73 px dos circulos
+                self.itemconfigure(item, anchor="w")
+                self.coords(item, self.SWATCH_W + 12, h / 2 + 0.5)
+        y = h / 2
+        for i, cor in enumerate(self._cores):
+            cx = 20 + i * 14
+            self.create_oval(cx - 6, y - 6, cx + 6, y + 6, fill=cor, outline=T.LINE2)
+
+
+class _StopChip(tk.Canvas):
+    """Paragem escolhida: cartão suave com hover e um ✕ com alvo de 24 px.
+
+    O chip inteiro tira a paragem (é o comportamento antigo); o alvo do ✕ tem
+    24 px de lado e acende-se quando o rato passa por cima, para se perceber
+    que é uma ação e não decoração.
+    """
+
+    ALTURA = 28
+    ALVO = 24
+
+    def __init__(self, master, text, command):
+        self._text = text
+        self._cmd = command
+        self._hover = False
+        self._hot_x = False
+        self._fonte = T.font(8, "bold")
+        largura = int(T.measure(self._fonte, text)) + 10 + self.ALVO + 8
+        super().__init__(master, width=largura, height=self.ALTURA, bg=master.cget("bg"),
+                         highlightthickness=0, bd=0, cursor="hand2", takefocus=1)
+        self.bind("<Configure>", lambda e: self._draw())
+        self.bind("<Enter>", lambda e: self._hover_em(True))
+        self.bind("<Leave>", self._sair)
+        self.bind("<Motion>", self._mover)
+        self.bind("<Button-1>", lambda e: self._cmd())
+        self.bind("<Return>", lambda e: self._cmd())
+        self.bind("<space>", lambda e: self._cmd())
+        self.bind("<FocusIn>", lambda e: self._draw())
+        self.bind("<FocusOut>", lambda e: self._draw())
+        self._draw()
+
+    def _hover_em(self, valor):
+        self._hover = valor
+        if not valor:
+            self._hot_x = False
+        self._draw()
+
+    def _sair(self, _e=None):
+        self._hover_em(False)
+
+    def _mover(self, e):
+        w = self.winfo_width() or int(self.cget("width"))
+        quente = e.x >= w - self.ALVO - 4
+        if quente != self._hot_x:
+            self._hot_x = quente
+            self._draw()
+
+    def _draw(self):
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        self.delete("all")
+        w = self.winfo_width() or int(self.cget("width"))
+        h = self.ALTURA
+        if w < 10:
+            return
+        t = 1.0 if self._hover else 0.0
+        # fundo muito leve: o texto ciano tem de ficar acima de 4.5:1 no tema
+        # claro; o hover ganha no contorno e no ✕, nao a escurecer o texto
+        cheio = T.mix(T.PANEL, T.CYAN, 0.06 + 0.04 * t)
+        T.round_rect(self, 0.5, 0.5, w - 0.5, h - 0.5, 8, fill=cheio,
+                     outline=T.mix(T.PANEL, T.CYAN, 0.34 + 0.21 * t))
+        bx = w - self.ALVO - 4
+        if self._hot_x:
+            T.round_rect(self, bx + 2, (h - self.ALVO) / 2 + 2, w - 6, (h + self.ALVO) / 2 - 2, 6,
+                         fill=T.mix(T.PANEL, T.RED, 0.20), outline="")
+        self.create_text(10, h / 2 + 0.5, text=self._text, anchor="w", fill=T.CYAN,
+                         font=self._fonte)
+        self.create_text(bx + self.ALVO / 2 - 1, h / 2 + 0.5, text="✕", anchor="center",
+                         fill=T.RED if self._hot_x else T.CYAN, font=T.font(8, "bold"))
+        if self.focus_get() is self:
+            T.round_rect(self, 1.5, 1.5, w - 1.5, h - 1.5, 7, fill="",
+                         outline=T.AMBER2, width=1)
 
 # ------------------------------------------------------------------ app
 class AppWindow:
@@ -266,6 +390,14 @@ class AppWindow:
         # resumo do mapa do site (sidebar e aba): 3 s chega, o mapa ao vivo
         # saiu da app e um pedido por segundo so pesava a rede e a thread
         self._feed = haulmp.Feed(interval=3.0, servers_every=15.0)
+        # Estradas reais do ETS2 para os mapas de rota (tiles vectoriais do
+        # HaulMP). Nos testes fica desligado: nada de rede a mais no unittest.
+        self._estradas = None
+        if not os.environ.get("BRS_SEM_REDE"):
+            try:
+                self._estradas = gamemap.TileCache(workers=4)
+            except Exception:
+                self._estradas = None
 
         self._setup_window()
         self._build_sidebar()
@@ -278,6 +410,29 @@ class AppWindow:
         # enquanto o motor nao responde, uma passagem rapida garante que o
         # titulo e os icones suavizados aparecem assim que estiver pronto
         self.module = self.root.after(120, self._gfx_on)
+        # pre-construir as restantes vistas em fundo: a primeira visita a cada
+        # aba deixa de custar uma reconstrucao inteira no momento do clique
+        self._prebuild_after = self.root.after(2600, self._prebuild_passo,
+                                               [k for k in self._view_builders if k != "plan"])
+
+    def _prebuild_passo(self, fila):
+        """Constroi as vistas que faltam, uma por lote espacado.
+
+        A primeira visita a cada aba custava a reconstrucao completa no momento
+        do clique; espacado em fundo, o utilizador encontra tudo pronto. Cada
+        lote espera 500 ms pelo seguinte para nunca competir com interacoes.
+        """
+        if not self._running:
+            return
+        if not fila:
+            return
+        chave, resto = fila[0], fila[1:]
+        if chave not in self.views:
+            try:
+                self._view(chave)
+            except Exception:
+                pass
+        self._prebuild_after = self.root.after(500, self._prebuild_passo, resto)
 
     # -------------------------------------------------------------- setup
     def _setup_window(self):
@@ -291,7 +446,10 @@ class AppWindow:
         r.geometry(f"{w}x{h}+{x}+{y}")
         r.minsize(1180, 720)
         r.protocol("WM_DELETE_WINDOW", self._on_close)
-        self._dark_after = self.root.after(150, lambda: winutil.dark_title(self.root))
+        # barra de titulo escura so nos temas escuros: no claro ficava uma
+        # faixa preta por cima da janela branca
+        if T.DARK:
+            self._dark_after = self.root.after(150, lambda: winutil.dark_title(self.root))
         r.bind("<Control-g>", lambda e: self._shortcut("generate"))
         r.bind("<Control-r>", lambda e: self._shortcut("random"))
         r.bind("<Control-h>", lambda e: self._shortcut("hud"))
@@ -362,6 +520,12 @@ class AppWindow:
         except Exception:
             pass
 
+    # No Tk 9, uma imagem PNG com alfa num Label nao e composta: o titulo
+    # ficava invisivel (o mesmo bitmap num Canvas funciona). Fica o texto do
+    # proprio Tk, que tambem acompanha o tema. Voltar a ligar so depois de
+    # validar o alfa no Label na versao de Tk em uso.
+    TITULO_BITMAP = False
+
     def _gfx_estilo(self, px, cor, text=None):
         """Desenha o titulo da vista com o motor grafico num Label-imagem.
 
@@ -369,9 +533,14 @@ class AppWindow:
         pinta em tons de cinza. O Label fica no mesmo sitio e com a mesma
         altura para o resto da grelha nao se mover.
         """
-        if not gfx.DISPOE:
+        if not self.TITULO_BITMAP or not gfx.DISPOE:
+            self.title.configure(image="", text=getattr(self, "_title_txt", "") or self.title.cget("text"))
             return
-        text = self.title.cget("text") if text is None else text
+        if text is None:
+            text = getattr(self, "_title_txt", "") or self.title.cget("text")
+        if not text:
+            return
+        self._title_txt = text
         # o titulo redesenha-se a cada troca de aba: sem cache, cada aba custava
         # uma ida e volta ao processo do GDI+ (dezenas de ms) a meio do pacote.
         cache = self._titulos
@@ -385,6 +554,12 @@ class AppWindow:
                 cache.clear()
             cache[chave] = foto
         img, larg, alt = foto
+        # O GDI+ pode devolver uma superficie vazia (fonte em falta): nesse caso
+        # fica o texto normal em vez de um titulo invisivel.
+        if int(larg) < int(gfx.medir(text, T.FAMILY, px, 1) or 0):
+            self.title.configure(image="", text=text, font=T.font(px, "bold"),
+                                 width=0, height=0)
+            return
         self.title.configure(image=img, text="", font=T.font(px, "bold"), width=larg, height=alt)
         self._title_img = img
 
@@ -496,7 +671,7 @@ class AppWindow:
         """
         self._running = False
         for attr in ("_tick_after", "_init_after", "_ach_after", "_dark_after",
-                     "_gfx_after", "module"):
+                     "_gfx_after", "module", "_prebuild_after"):
             ident = getattr(self, attr, None)
             if ident:
                 try:
@@ -508,6 +683,13 @@ class AppWindow:
             self._feed.stop()
         except Exception:
             pass
+        estradas = getattr(self, "_estradas", None)
+        if estradas is not None:
+            try:
+                estradas.stop()
+            except Exception:
+                pass
+            self._estradas = None
 
     def _on_close(self):
         self._parar()
@@ -548,7 +730,7 @@ class AppWindow:
         side.pack_propagate(False)
 
         brand = tk.Frame(side, bg=T.SIDEBAR)
-        brand.pack(fill="x", padx=18, pady=(20, 18))
+        brand.pack(fill="x", padx=16, pady=(20, 16))
         logo = tk.Canvas(brand, bg=T.SIDEBAR, width=40, height=40, highlightthickness=0, bd=0)
         logo.pack(side="left")
         T.round_rect(logo, 0, 0, 40, 40, 12, fill=T.AMBER, outline="")
@@ -565,7 +747,8 @@ class AppWindow:
                  font=T.font(6.8, "bold")).pack(anchor="w")
 
         nav = tk.Frame(side, bg=T.SIDEBAR)
-        nav.pack(fill="x", padx=12)
+        # 44 de item + 2+2 de folga: 48 px por linha, o mesmo ritmo do rodape
+        nav.pack(fill="x", padx=16)
         self.nav_items = {}
         for key, title, icon in (("plan", "Planejar rota", "bus"),
                                  ("cargas", "Cargas & camiões", "truck"),
@@ -581,11 +764,11 @@ class AppWindow:
         # O rodape e reservado primeiro: os pills dos DLC crescem com a lista e,
         # empacotados antes, empurravam as tres linhas de estado para fora.
         foot = tk.Frame(side, bg=T.SIDEBAR)
-        foot.pack(side="bottom", fill="x", padx=14, pady=(10, 8))
+        foot.pack(side="bottom", fill="x", padx=16, pady=(12, 12))
 
         # DLCs
         dlc_wrap = tk.Frame(side, bg=T.SIDEBAR)
-        dlc_wrap.pack(side="top", fill="both", expand=True, padx=18, pady=(12, 0))
+        dlc_wrap.pack(side="top", fill="both", expand=True, padx=16, pady=(12, 0))
         head = tk.Frame(dlc_wrap, bg=T.SIDEBAR)
         head.pack(fill="x")
         tk.Label(head, text="D L C S", bg=T.SIDEBAR, fg=T.DIM, font=T.font(7.5, "bold")).pack(side="left")
@@ -607,9 +790,11 @@ class AppWindow:
             self.dlc_pills[dlc_id] = p
         self._refresh_dlc_pills()
 
-        tema = Pill(foot, text="\u25d0  " + T.theme_label(), command=self._pick_theme,
-                    height=30, fill=T.mix(T.SIDEBAR, "#ffffff", 0.05), hover=T.RAISE,
-                    fg=T.MUTED, font=T.font(8.6, "bold"), padx=12)
+        # o Pill mostra as 3 cores do tema atual a esquerda do nome: da para
+        # comparar os temas sem abrir a lista
+        tema = ThemeButton(foot, T.swatch(T.CURRENT), text=T.theme_label(), command=self._pick_theme,
+                           height=40, fill=T.mix(T.SIDEBAR, "#ffffff", 0.05), hover=T.RAISE,
+                           fg=T.MUTED, font=T.font(8.6, "bold"), padx=12)
         tema.pack(fill="x", pady=(0, 8))
         self.tema_btn = tema
 
@@ -634,7 +819,7 @@ class AppWindow:
 
     def _status_row(self, parent, text):
         row = tk.Frame(parent, bg=T.mix(T.SIDEBAR, "#ffffff", 0.035))
-        row.pack(fill="x", padx=10, pady=5)
+        row.pack(fill="x", padx=8, pady=4)
         dot = tk.Canvas(row, width=8, height=8, bg=row.cget("bg"), highlightthickness=0, bd=0)
         dot.pack(side="left")
         dot.create_oval(1, 1, 7, 7, fill=T.DIM, outline="", tags="d")
@@ -713,19 +898,31 @@ class AppWindow:
         top = tk.Frame(main, bg=T.BG)
         top.pack(fill="x", padx=22, pady=(14, 10))
         left = tk.Frame(top, bg=T.BG)
-        left.pack(side="left")
+        # fill+expand: a coluna do titulo leva a largura que sobra. Sem isto o
+        # pack fixa-a na largura do titulo e a linha de contexto (mais longa)
+        # ficava cortada dos dois lados, em especial nos temas claros.
+        left.pack(side="left", fill="x", expand=True)
         self.title = tk.Label(left, text=VIEW_META["plan"][0], bg=T.BG, fg=T.TXT, font=T.font(17, "bold"))
         self._titulos = {}          # titulos ja desenhados pelo GDI+ (por texto, px e cor)
+        # O titulo-imagem limpa o texto do Label; guardar a legenda a parte
+        # evita que a proxima pintura desenhe uma imagem de texto vazio.
+        self._title_txt = VIEW_META["plan"][0]
         self.title.pack(anchor="w")
-        self.subtitle = tk.Label(left, text=VIEW_META["plan"][1], bg=T.BG, fg=T.MUTED, font=T.font(9))
+        # linha de contexto: o texto solto de antes passa a dizer onde vai a
+        # rota (origem -> destino, paragens e km) em T.MUTED
+        self.subtitle = tk.Label(left, text=self._header_text("plan"), bg=T.BG, fg=T.MUTED,
+                                 font=T.font(9))
         self.subtitle.pack(anchor="w", pady=(2, 0))
 
         right = tk.Frame(top, bg=T.BG)
         right.pack(side="right")
         self.demo_btn = Pill(right, text="Modo demo", command=self._toggle_demo, height=34)
         self.demo_btn.pack(side="left", padx=(0, 8))
-        self.hud_btn = Pill(right, text="Adicionar ao jogo", command=self._toggle_hud, height=32,
-                            fill=T.AMBER, hover=T.AMBER2, fg=T.ON_ACCENT, font=T.font(9.5, "bold"), padx=16)
+        # so o "Gerar rota" fica com o acento cheio: aqui o botao e tonal, para
+        # o ecra ter uma unica accao primaria
+        self.hud_btn = Pill(right, text="Adicionar ao jogo", command=self._toggle_hud, height=34,
+                            fill=T.mix(T.PANEL, T.AMBER, 0.16), hover=T.mix(T.PANEL, T.AMBER, 0.26),
+                            fg=T.AMBER2, font=T.font(9.5, "bold"), padx=16)
         self.hud_btn.pack(side="left")
 
         # linha-guia fina por baixo do cabecalho: da estrutura sem pesar
@@ -743,16 +940,14 @@ class AppWindow:
         self._set_view("plan")
 
     def _view(self, key):
-        """Constroi a vista na primeira visita e destroi a anterior.
+        """Constroi a vista na primeira visita e mantem as restantes vivas.
 
-        Cada vista custa centenas de widgets e o Tk paga por cada um em todos os
-        updates. Manter as cinco vivas ao mesmo tempo arrastava a interface; com
-        uma de cada vez a troca custa poucos milissegundos.
+        Destruir a vista anterior custava 200 a 1300 ms por troca (centenas de
+        widgets recriados): era o maior engasgo da interface. Agora cada vista
+        nasce uma vez e as trocas so fazem pack_forget/pack (milissegundos).
+        As actualizacoes periodicas testam self.view antes de escrever em
+        vistas escondidas, por isso o custo extra e so de memoria.
         """
-        if self.view and self.view != key:
-            old = self.views.pop(self.view, None)
-            if old is not None:
-                self._destruir_vista(old)
         if key not in self.views:
             self.views[key] = self._view_builders[key]()
             if key == "plan" and self.route is not None:
@@ -776,6 +971,26 @@ class AppWindow:
         except tk.TclError:
             self._destruir_agora(vista)
 
+    def _wheel_form(self, evento):
+        """Roda o formulario quando o rato esta por cima dele.
+
+        O ScrollFrame so ouve o evento no proprio frame; como os campos
+        cobrem toda a area, o rato nunca chega a entrar no frame. Aqui
+        sobe-se a hierarquia do widget que apanhou o evento.
+        """
+        alvo = getattr(evento, "widget", None)
+        scroller = getattr(self, "_form_scroll", None)
+        if alvo is None or scroller is None:
+            return
+        try:
+            while alvo is not None and alvo is not self.root:
+                if alvo is scroller:
+                    scroller._rolar(-46 if evento.delta > 0 else 46)
+                    return
+                alvo = alvo.master
+        except tk.TclError:
+            return
+
     @staticmethod
     def _destruir_agora(vista):
         try:
@@ -784,17 +999,39 @@ class AppWindow:
         except tk.TclError:
             pass
 
+    def _header_text(self, key=None):
+        """Linha de contexto do cabeçalho: origem → destino · paragens · km.
+
+        Na aba de planeamento o subtítulo deixa de ser uma frase solta e passa
+        a resumir a viagem; nas outras abas mantém-se a descrição da vista.
+        """
+        key = key or getattr(self, "view", None) or "plan"
+        if key != "plan":
+            return VIEW_META[key][1]
+        from busroute.data import CITY_BY_ID
+        o = CITY_BY_ID.get(self.settings.get("origin")) or {}
+        d = CITY_BY_ID.get(self.settings.get("dest")) or {}
+        if not (o.get("name") and d.get("name")):
+            return VIEW_META["plan"][1]
+        partes = ["%s → %s" % (o["name"], d["name"])]
+        n = len(self.stops)
+        partes.append(("1 paragem" if n == 1 else "%d paragens" % n) if n else "direto")
+        if self.route:
+            partes.append("%s km" % fmt(self.route["total_km"]))
+        return "   ·   ".join(partes)
+
     def _set_view(self, key):
         for k, v in self.views.items():
             v.pack_forget()
         self._view(key).pack(fill="both", expand=True)
         for k, item in self.nav_items.items():
             item.set_active(k == key)
+        self.view = key
+        self._title_txt = VIEW_META[key][0]
         self.title.configure(text=VIEW_META[key][0])
-        self.subtitle.configure(text=VIEW_META[key][1])
+        self.subtitle.configure(text=self._header_text(key))
         # o titulo e uma imagem: refaz-se para cada aba (com o motor pronto)
         self._gfx_estilo(17, T.TXT, VIEW_META[key][0])
-        self.view = key
         if key == "live":
             self._sync_live_map()
         elif key == "conquistas":
@@ -822,70 +1059,105 @@ class AppWindow:
 
         # ---------------- coluna esquerda: formulario
         form_outer, form = self._panel(view)
-        form_outer.grid(row=0, column=0, sticky="ns", padx=(0, 14))
+        form_outer.grid(row=0, column=0, sticky="ns", padx=(0, 12))
         form_outer.configure(width=300)
         form_outer.grid_propagate(False)
-        form.configure(padx=16, pady=12)
+        form.configure(padx=16, pady=16)
+        # Os campos rolam; "Gerar rota" fica fixo no fundo do painel. Sem isto
+        # o formulario pedia 879 px e a 850 px o botao primario nem chegava a
+        # ser desenhado (o pack simplesmente nao o mapeava).
+        scroller = ScrollFrame(form, bg=T.PANEL)
+        foot = tk.Frame(form, bg=T.PANEL)
+        foot.pack(side="bottom", fill="x", pady=(12, 0))
+        scroller.pack(fill="both", expand=True)
+        body = scroller.inner
+        self._form_scroll = scroller
+        # trocar de tema cria outra AppWindow na mesma raiz: tira-se o handler
+        # antigo para nao acumular um por tema visitado
+        anterior = getattr(self.root, "_brs_wheel_func", None)
+        if anterior:
+            try:
+                self.root.unbind("<MouseWheel>", anterior)
+            except tk.TclError:
+                pass
+        self.root._brs_wheel_func = self.root.bind("<MouseWheel>", self._wheel_form, add="+")
 
         # o trajeto vive dentro de um cartao unico: origem e destino deixam de
         # ser dois botoes soltos e passam a ler-se como uma viagem (A -> B).
-        trajeto = tk.Frame(form, bg=T.PANEL2, highlightthickness=1, highlightbackground=T.LINE)
-        trajeto.pack(fill="x", pady=(8, 10))
+        # Ritmo do formulario: 8 entre rotulo e campo, 12 entre grupos, 16 nas
+        # margens do cartao.
+        trajeto = tk.Frame(body, bg=T.PANEL2, highlightthickness=1, highlightbackground=T.LINE)
+        trajeto.pack(fill="x", pady=(0, 12))
         topo = tk.Frame(trajeto, bg=T.PANEL2)
-        topo.pack(fill="x", padx=10, pady=(9, 0))
+        topo.pack(fill="x", padx=12, pady=(10, 0))
         self._label(topo, "TRAJETO", 7.2, T.DIM).pack(side="left")
-        self.trajeto_lbl = self._label(topo, "", 7.2, T.DIM, "normal")
+        # o resumo do cartao ("direto" / "2 paragens") usa MUTED: DIM sobre o
+        # PANEL2 claro ficava no limite dos 4.5:1
+        self.trajeto_lbl = self._label(topo, "", 7.2, T.MUTED, "normal")
         self.trajeto_lbl.pack(side="right")
 
-        self._label(trajeto, "ORIGEM", 7.2, T.DIM).pack(anchor="w", padx=10, pady=(8, 0))
+        self._label(trajeto, "ORIGEM", 7.2, T.DIM).pack(anchor="w", padx=12, pady=(8, 0))
         self.combo_origin = ComboButton(trajeto, command=lambda: self._pick_city("origin"), bg=T.PANEL2)
-        self.combo_origin.pack(fill="x", padx=8, pady=(4, 0))
+        self.combo_origin.pack(fill="x", padx=10, pady=(8, 0))
         self.combo_origin.configure(height=46)
 
         swap_row = tk.Frame(trajeto, bg=T.PANEL2)
-        swap_row.pack(fill="x", padx=10, pady=3)
+        swap_row.pack(fill="x", padx=12, pady=6)
         tk.Frame(swap_row, bg=T.LINE, height=1).pack(side="left", fill="x", expand=True)
         swap = RBtn(swap_row, text="⇅", command=self._swap, width=26, height=22, radius=11,
                     fill=T.RAISE, hover=T.LINE2, fg=T.MUTED, font=T.font(9, "bold"), padx=0)
         swap.pack(side="left", padx=8)
         tk.Frame(swap_row, bg=T.LINE, height=1).pack(side="left", fill="x", expand=True)
 
-        self._label(trajeto, "DESTINO", 7.2, T.DIM).pack(anchor="w", padx=10)
+        self._label(trajeto, "DESTINO", 7.2, T.DIM).pack(anchor="w", padx=12)
         self.combo_dest = ComboButton(trajeto, command=lambda: self._pick_city("dest"), bg=T.PANEL2)
-        self.combo_dest.pack(fill="x", padx=8, pady=(4, 9))
+        self.combo_dest.pack(fill="x", padx=10, pady=(8, 12))
         self.combo_dest.configure(height=46)
 
-        self._label(form, "PARAGENS INTERMÉDIAS").pack(anchor="w")
-        stop_row = tk.Frame(form, bg=T.PANEL)
-        stop_row.pack(fill="x", pady=(6, 8))
+        self._label(body, "PARAGENS INTERMÉDIAS").pack(anchor="w")
+        stop_row = self.stop_row = tk.Frame(body, bg=T.PANEL)
+        stop_row.pack(fill="x", pady=(8, 8))
         self.stops_btn = RBtn(stop_row, text="Paragens intermédias", command=self._pick_stops, height=32, radius=9,
-                              fill=T.mix(T.PANEL, T.CYAN, 0.14), hover=T.mix(T.PANEL, T.CYAN, 0.22), fg=T.CYAN,
+                              fill=T.mix(T.PANEL, T.CYAN, 0.06), hover=T.mix(T.PANEL, T.CYAN, 0.10), fg=T.CYAN,
                               font=T.font(8.5, "bold"))
         self.stops_btn.pack(side="left", fill="x", expand=True)
         self.stops_clear = RBtn(stop_row, text="Limpar", command=self._clear_stops, height=32, radius=9,
-                                fill=T.mix(T.PANEL, "#ffffff", 0.04), hover=T.RAISE, fg=T.DIM,
-                                font=T.font(8, "bold"), padx=10)
+                                fill=T.mix(T.PANEL, "#ffffff", 0.03), hover=T.RAISE, fg=T.MUTED,
+                                font=T.font(8, "bold"), padx=10, border=T.LINE)
         self.stops_clear.pack(side="left", padx=(6, 0))
 
-        self.stops_chips = tk.Frame(form, bg=T.PANEL)
-        self.stops_chips.pack(fill="x", pady=(0, 8))
+        self.stops_chips = tk.Frame(body, bg=T.PANEL)
+        self.stops_chips.pack(fill="x")
+        # estado vazio: sem paragens o espaco nao pode ficar morto; diz o que
+        # acontece a rota e da a acao que muda isso
+        self.stops_empty = tk.Frame(body, bg=T.mix(T.PANEL, "#ffffff", 0.025),
+                                    highlightthickness=1, highlightbackground=T.LINE)
+        vazio = tk.Label(self.stops_empty, text="Sem paragens — a rota segue direta",
+                         bg=self.stops_empty.cget("bg"), fg=T.MUTED, font=T.font(8),
+                         anchor="w", justify="left", wraplength=168)
+        vazio.pack(fill="x", padx=10, pady=(8, 0))
+        RBtn(self.stops_empty, text="Escolher paragens", command=self._pick_stops,
+             height=28, radius=8, fill=T.mix(T.PANEL, T.CYAN, 0.08),
+             hover=T.mix(T.PANEL, T.CYAN, 0.12), fg=T.CYAN, font=T.font(8, "bold"),
+             padx=10, bg=self.stops_empty.cget("bg")).pack(anchor="w", padx=10, pady=(6, 8))
+        self.stops_empty.pack(fill="x", pady=(0, 12))
 
-        self._label(form, "ÔNIBUS DO DLC COACHES").pack(anchor="w")
-        coaches = tk.Frame(form, bg=T.PANEL)
-        coaches.pack(fill="x", pady=(6, 14))
+        self._label(body, "ÔNIBUS DO DLC COACHES").pack(anchor="w")
+        coaches = tk.Frame(body, bg=T.PANEL)
+        coaches.pack(fill="x", pady=(8, 12))
         self.coach_rows = {}
         for c in COACHES:
             row = self._coach_row(coaches, c)
             row.pack(fill="x", pady=2)
             self.coach_rows[c["id"]] = row
 
-        self._label(form, "PERFIL DA VIAGEM").pack(anchor="w")
-        self.seg = Segmented(form, [("rapida", "Rápida"), ("cenica", "Cénica"), ("economica", "Económica")],
+        self._label(body, "PERFIL DA VIAGEM").pack(anchor="w")
+        self.seg = Segmented(body, [("rapida", "Rápida"), ("cenica", "Cénica"), ("economica", "Económica")],
                              value=self.settings.get("style", "rapida"), command=self._on_style,
                              height=34, bg=T.PANEL)
-        self.seg.pack(fill="x", pady=(6, 14))
+        self.seg.pack(fill="x", pady=(8, 12))
 
-        row = tk.Frame(form, bg=T.PANEL)
+        row = tk.Frame(body, bg=T.PANEL)
         row.pack(fill="x")
         left = tk.Frame(row, bg=T.PANEL)
         left.pack(side="left")
@@ -895,7 +1167,7 @@ class AppWindow:
                                      highlightthickness=1, highlightbackground=T.LINE2,
                                      highlightcolor=T.AMBER)
         self.entry_depart.insert(0, self.settings.get("depart", "08:00"))
-        self.entry_depart.pack(anchor="w", pady=(6, 0), ipady=5)
+        self.entry_depart.pack(anchor="w", pady=(8, 0), ipady=5)
         self.entry_depart.bind("<FocusOut>", self._normalize_depart)
 
         right = tk.Frame(row, bg=T.PANEL)
@@ -909,20 +1181,21 @@ class AppWindow:
         self.slider.pack(fill="x", pady=(2, 0))
         self._label(right, "quanta gente apanha o autocarro à saída", 7.5, T.DIM, "normal").pack(anchor="w")
 
-        switches = tk.Frame(form, bg=T.PANEL)
-        switches.pack(fill="x", pady=(10, 8))
+        switches = tk.Frame(body, bg=T.PANEL)
+        switches.pack(fill="x", pady=(12, 8))
         self.sw_night = Switch(switches, "Noturna", bool(self.settings.get("night")), self._on_night, bg=T.PANEL)
         self.sw_night.pack(side="left")
         self.sw_stops = Switch(switches, "Paragens em terminais", bool(self.settings.get("terminals", True)),
                                self._on_terminals, bg=T.PANEL)
         self.sw_stops.pack(side="left", padx=(6, 0))
 
-        self.gen_btn = RBtn(form, text="Gerar rota", command=self._generate, height=44, radius=12,
+        self.gen_btn = RBtn(foot, text="Gerar rota", command=self._generate, height=44, radius=12,
                             fill=T.AMBER, hover=T.AMBER2, fg=T.ON_ACCENT, font=T.font(11, "bold"))
-        self.gen_btn.pack(fill="x", pady=(4, 6))
-        self.rand_btn = RBtn(form, text="Surpreenda-me com uma rota", command=self._random, height=32,
-                             radius=9, fill=T.mix(T.PANEL, "#ffffff", 0.04), hover=T.RAISE, fg=T.MUTED,
-                             font=T.font(8.5, "bold"))
+        self.gen_btn.pack(fill="x", pady=(4, 8))
+        # secundario discreto: sem preenchimento, so o contorno separa-o do cartao
+        self.rand_btn = RBtn(foot, text="Surpreenda-me com uma rota", command=self._random, height=32,
+                             radius=9, fill=T.mix(T.PANEL, "#ffffff", 0.03), hover=T.RAISE, fg=T.MUTED,
+                             font=T.font(8.5, "bold"), border=T.LINE2)
         self.rand_btn.pack(fill="x")
 
         # ---------------- coluna central
@@ -935,7 +1208,7 @@ class AppWindow:
         map_outer, map_body = self._panel(center)
         map_outer.grid(row=0, column=0, sticky="nsew")
         mhead = tk.Frame(map_body, bg=T.PANEL)
-        mhead.pack(fill="x", padx=18, pady=(14, 8))
+        mhead.pack(fill="x", padx=16, pady=(14, 8))
         self.map_badge = tk.Label(mhead, text="—", bg=T.mix(T.PANEL, T.AMBER, 0.14), fg=T.AMBER2,
                                   font=T.mono_font(8.5, "bold"), padx=10, pady=4)
         self.map_badge.pack(side="right")
@@ -955,12 +1228,13 @@ class AppWindow:
             self.map_sub.configure(wraplength=room)
         mleft.bind("<Configure>", _fit_map_head)
         self.map = MapView(map_body, bg=T.PANEL, height=250, width=120)
+        self.map.attach_basemap(self._estradas)
         self.map.pack(fill="both", expand=True, padx=3, pady=(2, 8))
 
         itin_outer, itin = self._panel(center)
-        itin_outer.grid(row=1, column=0, sticky="nsew", pady=(14, 0))
+        itin_outer.grid(row=1, column=0, sticky="nsew", pady=(12, 0))
         ihead = tk.Frame(itin, bg=T.PANEL)
-        ihead.pack(fill="x", padx=18, pady=(14, 4))
+        ihead.pack(fill="x", padx=16, pady=(14, 4))
         self._label(ihead, "Itinerário", 11, T.TXT, "bold").pack(side="left")
         self.itin_sub = self._label(ihead, "", 8, T.DIM, "normal", anchor="e", justify="right")
         self.itin_sub.pack(side="right")
@@ -979,13 +1253,13 @@ class AppWindow:
 
         # ---------------- coluna direita
         right_col = tk.Frame(view, bg=T.BG)
-        right_col.grid(row=0, column=2, sticky="n", padx=(14, 0))
+        right_col.grid(row=0, column=2, sticky="n", padx=(12, 0))
         right_col.configure(width=316)
         right_col.grid_propagate(False)
 
         sum_outer, sum_body = self._panel(right_col)
         sum_outer.pack(fill="x")
-        sum_body.configure(padx=14, pady=14)
+        sum_body.configure(padx=16, pady=16)
         self.ticket = tk.Canvas(sum_body, bg=T.PANEL, height=132, highlightthickness=0, bd=0, width=268)
         self.ticket.pack(fill="x")
         self.ticket.bind("<Configure>", lambda e: self._draw_ticket())
@@ -1028,7 +1302,7 @@ class AppWindow:
 
         # painel "no jogo"
         game_outer, game = self._panel(right_col)
-        game_outer.pack(fill="x", pady=(14, 0))
+        game_outer.pack(fill="x", pady=(12, 0))
         ghead = tk.Frame(game, bg=T.PANEL)
         ghead.pack(fill="x", padx=14, pady=(12, 6))
         gleft = tk.Frame(ghead, bg=T.PANEL)
@@ -1055,23 +1329,27 @@ class AppWindow:
 
         acts = tk.Frame(game, bg=T.PANEL)
         acts.pack(fill="x", padx=14, pady=(12, 12))
+        # o unico botao com o acento cheio e o "Gerar rota"; a implantacao e
+        # tonal (mais forte que os restantes, sem competir com a primaria)
         self.save_btn = RBtn(acts, text="Implantar no save do jogo", command=self._open_save_dialog,
-                              height=32, radius=8, fill=T.AMBER, hover=T.AMBER2,
-                              fg=T.ON_ACCENT, font=T.font(8.4, "bold"))
-        self.save_btn.pack(fill="x", pady=(0, 7))
+                              height=32, radius=8, fill=T.mix(T.PANEL, T.AMBER, 0.16),
+                              hover=T.mix(T.PANEL, T.AMBER, 0.26), fg=T.AMBER2,
+                              font=T.font(8.4, "bold"), border=T.mix(T.PANEL, T.AMBER, 0.35))
+        self.save_btn.pack(fill="x", pady=(0, 8))
         self.export_btn = RBtn(acts, text="Exportar rota (.txt)", command=self._export, height=30, radius=8,
-                               fill=T.mix(T.PANEL, "#ffffff", 0.04), hover=T.RAISE, fg=T.MUTED,
-                               font=T.font(8.2, "bold"))
+                               fill=T.mix(T.PANEL, "#ffffff", 0.03), hover=T.RAISE, fg=T.MUTED,
+                               font=T.font(8.2, "bold"), border=T.LINE)
         self.export_btn.pack(fill="x")
         self.copy_btn = RBtn(acts, text="Copiar resumo da rota", command=self._copy_route,
-                              height=30, radius=8, fill=T.mix(T.PANEL, "#ffffff", 0.04), hover=T.RAISE,
-                              fg=T.MUTED, font=T.font(8.2, "bold"))
-        self.copy_btn.pack(fill="x", pady=(7, 0))
+                              height=30, radius=8, fill=T.mix(T.PANEL, "#ffffff", 0.03), hover=T.RAISE,
+                              fg=T.MUTED, font=T.font(8.2, "bold"), border=T.LINE)
+        self.copy_btn.pack(fill="x", pady=(8, 0))
         self.hud_note = self._label(game, "", 7, T.DIM, "normal", wraplength=280, justify="left")
         self.hud_note.pack(fill="x", padx=14, pady=(0, 12))
 
         self._refresh_coaches()
         self._sync_combos()
+        self._render_stop_chips()     # mostra ja o estado vazio ou os chips
         return view
 
     def _build_cargas(self):
@@ -1178,10 +1456,26 @@ class AppWindow:
             self.combo_origin.set(o["name"], o["country"].upper())
         if d:
             self.combo_dest.set(d["name"], d["country"].upper())
-        if hasattr(self, "trajeto_lbl"):
-            n = len([s for s in self.stops if s not in (o and o["id"], d and d["id"])])
-            self.trajeto_lbl.configure(
-                text="%d paragem%s" % (n, "" if n == 1 else "s") if n else "direto")
+        self._update_trajeto()
+        if getattr(self, "view", None) == "plan":
+            self.subtitle.configure(text=self._header_text("plan"))
+
+    def _update_trajeto(self):
+        """Resumo do cartao TRAJETO: "direto" ou "N paragens".
+
+        Fica num unico sitio para o cartao, o cabecalho e o seletor nao
+        discordarem quando as paragens mudam por fora do combo (aplicar,
+        remover, limpar).
+        """
+        lbl = getattr(self, "trajeto_lbl", None)
+        if lbl is None:
+            return
+        from busroute.data import CITY_BY_ID
+        o = CITY_BY_ID.get(self.settings.get("origin"))
+        d = CITY_BY_ID.get(self.settings.get("dest"))
+        n = len([s for s in self.stops if s not in (o and o["id"], d and d["id"])])
+        texto = ("%d paragem" % n) if n == 1 else ("%d paragens" % n)
+        lbl.configure(text=texto if n else "direto")
 
     def _owned_cities(self):
         return cities_for_dlcs(self.settings.get("dlcs") or ["base"])
@@ -1253,11 +1547,36 @@ class AppWindow:
         frame.grid_columnconfigure(1, weight=1)
         for indice, cid in enumerate(self.stops):
             nome = (CITY_BY_ID.get(cid) or {}).get("name", cid)
-            RBtn(frame, text="%s  ✕" % nome, command=lambda c=cid: self._remove_stop(c),
-                 height=24, radius=8, fill=T.mix(T.PANEL, T.CYAN, 0.12),
-                 hover=T.mix(T.PANEL, T.CYAN, 0.22), fg=T.CYAN,
-                 font=T.font(8, "bold"), padx=6, bg=T.PANEL).grid(
-                     row=indice // 2, column=indice % 2, sticky="w", padx=(0, 4), pady=1)
+            _StopChip(frame, nome, lambda c=cid: self._remove_stop(c)).grid(
+                row=indice // 2, column=indice % 2, sticky="w", padx=(0, 4), pady=(0, 4))
+        self._sync_stop_state()
+
+    def _sync_stop_state(self):
+        """Alterna o seletor e o estado vazio das paragens.
+
+        Com paragens escolhidas, o seletor (e o "Limpar") fica visivel; sem
+        nenhuma, o cartao de estado vazio toma o lugar para nao haver duas
+        accoes iguais a dizer a mesma coisa.
+        """
+        row = getattr(self, "stop_row", None)
+        chips = getattr(self, "stops_chips", None)
+        vazio = getattr(self, "stops_empty", None)
+        try:
+            if row is not None and row.winfo_exists() and chips is not None:
+                if self.stops and not row.winfo_manager():
+                    row.pack(fill="x", pady=(8, 8), before=chips)
+                elif not self.stops:
+                    row.pack_forget()
+            if vazio is not None and vazio.winfo_exists() and chips is not None:
+                if self.stops:
+                    vazio.pack_forget()
+                elif not vazio.winfo_manager():
+                    vazio.pack(fill="x", pady=(0, 12), after=chips)
+            self._update_trajeto()
+            if getattr(self, "view", None) == "plan":
+                self.subtitle.configure(text=self._header_text("plan"))
+        except tk.TclError:
+            pass
 
     def _on_city(self, role, cid):
         from busroute.data import CITY_BY_ID
@@ -1472,15 +1791,18 @@ class AppWindow:
             self._sync_live_map()
         if "plan" not in self.views:
             return              # o bilhete e o mapa vivem na vista "plan"
+        self.subtitle.configure(text=self._header_text("plan"))
         self.map.set_route(r, self._owned_cities())
         self.map_title.configure(text=r["title"])
         style_name = {"rapida": "rápido", "cenica": "cénico", "economica": "económico"}.get(r["style"], r["style"])
-        self.map_sub.configure(text=f'{len(r["points"])} pontos · {len(r["stops"])} paragens intermédias · perfil {style_name}')
+        # sem repetir a contagem de paragens: essa vive no cabecalho e no cartao
+        self.map_sub.configure(text=f'{len(r["points"])} pontos · perfil {style_name}')
         self.map_badge.configure(text=f'{r["depart"]} → {r["arrive"]}')
         n_stops = len([p for p in r["points"] if p.get("forced")])
-        self.stops_btn.set_text(f"Paragens intermédias ({n_stops})" if n_stops else "Paragens intermédias")
-        self.stops_btn.restyle(fill=T.mix(T.PANEL, T.CYAN, 0.26) if n_stops else T.mix(T.PANEL, T.CYAN, 0.14),
-                               fg=T.CYAN)
+        self.stops_btn.set_text("Paragens intermédias")
+        # fundo leve: ciano sobre ciano a 26% caia para ~2:1 no tema claro
+        self.stops_btn.restyle(fill=T.mix(T.PANEL, T.CYAN, 0.06 if n_stops else 0.04),
+                               hover=T.mix(T.PANEL, T.CYAN, 0.10), fg=T.CYAN)
         self._render_stop_chips()
         self.itin_sub.configure(text=f'{r["leg"]} · {r["coach"]["name"]}')
         self._draw_ticket()
@@ -1956,7 +2278,7 @@ class AppWindow:
         self._draw_gauge(0)
 
         road = tk.Frame(hero, bg=T.PANEL)
-        road.pack(fill="x", pady=(10, 4))
+        road.pack(fill="x", pady=(12, 4))
         self.road = Bar(road, height=10, color=T.AMBER, bg=T.PANEL)
         self.road.pack(fill="x")
         ends = tk.Frame(hero, bg=T.PANEL)
@@ -1995,6 +2317,7 @@ class AppWindow:
         map_wrap = tk.Frame(hero, bg=T.PANEL)
         map_wrap.pack(fill="both", expand=True, pady=(20, 0))
         self.live_map = MapView(map_wrap, bg=T.PANEL, height=170, width=120)
+        self.live_map.attach_basemap(self._estradas)
         self.live_map.pack(fill="both", expand=True)
 
         # coluna telemetria
@@ -2101,14 +2424,28 @@ class AppWindow:
         self._gauge_val = round(speed)
         g = self.gauge
         g.delete("all")
-        cx, cy, r = 75, 75, 58
+        cx, cy, r = 71, 71, 56
+        # aro de fundo + marcas de velocidade a cada 20 km/h (as de 40 sao mais fortes)
         g.create_oval(cx - r, cy - r, cx + r, cy + r, outline=T.PANEL2, width=9)
+        for v in range(0, 121, 20):
+            ang = math.radians(90 - 359.9 * (v / 120.0))
+            x1, y1 = cx + (r + 6) * math.cos(ang), cy - (r + 6) * math.sin(ang)
+            x2, y2 = cx + (r + 10) * math.cos(ang), cy - (r + 10) * math.sin(ang)
+            forte = v % 40 == 0
+            g.create_line(x1, y1, x2, y2,
+                          fill=T.mix(T.PANEL, "#ffffff", 0.15 if forte else 0.07),
+                          width=1.5 if forte else 1.0, capstyle="round")
         frac = min(1.0, max(0.0, speed / 120.0))
         if frac > 0.002:
             g.create_arc(cx - r, cy - r, cx + r, cy + r, start=90, extent=-359.9 * frac,
                          style="arc", outline=T.AMBER, width=9)
+            # botao luminoso no fim do arco: mostra para onde a agulha aponta
+            ang = math.radians(90 - 359.9 * frac)
+            ex, ey = cx + r * math.cos(ang), cy - r * math.sin(ang)
+            g.create_oval(ex - 5.5, ey - 5.5, ex + 5.5, ey + 5.5, fill=T.AMBER, outline="")
+            g.create_oval(ex - 2.2, ey - 2.2, ex + 2.2, ey + 2.2, fill=T.ON_ACCENT, outline="")
         g.create_text(cx, cy - 6, text=f"{speed:.0f}", fill=T.TXT, font=T.mono_font(21, "bold"))
-        g.create_text(cx, cy + 16, text="km/h", fill=T.DIM, font=T.font(7.5))
+        g.create_text(cx, cy + 15, text="km/h", fill=T.DIM, font=T.font(7.5))
 
     def _render_copilot(self, tel, live):
         self._draw_gauge(live.get("speed_kmh", 0))
@@ -2409,7 +2746,8 @@ class AppWindow:
     def _hud_closed(self):
         self.hud = None
         self.hud_btn.set_text("Adicionar ao jogo")
-        self.hud_btn.restyle(fill=T.AMBER, fg=T.ON_ACCENT)
+        self.hud_btn.restyle(fill=T.mix(T.PANEL, T.AMBER, 0.16), fg=T.AMBER2,
+                             hover=T.mix(T.PANEL, T.AMBER, 0.26))
         self._hud_note("")
 
     def _open_save_dialog(self):

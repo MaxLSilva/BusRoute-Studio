@@ -117,7 +117,7 @@ class HudWindow(tk.Toplevel):
         if prog > 0.003:
             T.round_rect(c, x1, y, max(x1 + 8, x1 + (x2 - x1) * prog), y + 7, 3.5, fill=T.AMBER, outline="")
             cx = x1 + (x2 - x1) * prog
-            c.create_oval(cx - 5, y - 1.5, cx + 5, y + 8.5, fill="#ffffff", outline="")
+            c.create_oval(cx - 5, y - 1.5, cx + 5, y + 8.5, fill=T.ON_ACCENT, outline="")
         c.create_text(18, y + 22, text=f"{prog * 100:.0f}% concluído", anchor="w", fill=T.DIM, font=T.font(8))
         c.create_text(w - 20, y + 22, text=f'faltam {live.get("remaining_km", 0):.0f} km', anchor="e",
                       fill=T.DIM, font=T.font(8))

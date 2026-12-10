@@ -143,15 +143,19 @@ def _nested_value(sub):
 
 
 def _layer_fields(buf):
-    """Camada: nome (1), features (2), chaves (3) e valores (4).
+    """Camada: nome (1), features (2), chaves (3), valores (4) e extent (5).
 
     Cada feature e uma mensagem com as etiquetas (2), o tipo (3) e a
     geometria (4). As etiquetas sao pares (indice de chave, indice de valor).
+    O extent declarado pela camada importa: o servico do HaulMP usa 4096 e
+    um parser que assuma outro valor comprime todo o conteudo para o canto
+    do tile (foi o que partia a malha entre tiles e tirava a rota das vias).
     """
     name = ""
     keys = []
     values = []
     feats = []
+    extent = 0
     i = 0
     size = len(buf)
     while i < size:
@@ -161,7 +165,12 @@ def _layer_fields(buf):
             break
         field, wire = key >> 3, key & 7
         if wire != 2:
-            i = _skip(buf, i, wire)
+            if wire == 0:
+                value, i = _varint(buf, i)
+                if field == 5:
+                    extent = value
+            else:
+                i = _skip(buf, i, wire)
             continue
         length, i = _varint(buf, i)
         sub = buf[i:i + length]
@@ -174,19 +183,19 @@ def _layer_fields(buf):
             keys.append(sub.decode("utf-8", "replace"))
         elif field == 4:
             values.append(_nested_value(sub))
-    return name, keys, values, feats
+    return name, keys, values, feats, extent
 
 
 def _parse_layer(buf, z, x, y, n, out):
-    name, keys, values, feats = _layer_fields(buf)
+    name, keys, values, feats, extent = _layer_fields(buf)
     for feat in feats:
         try:
-            _parse_feature(feat, name, keys, values, z, x, y, n, out)
+            _parse_feature(feat, name, keys, values, z, x, y, n, out, extent)
         except Exception:
             continue
 
 
-def _parse_feature(buf, layer, keys, values, z, x, y, n, out):
+def _parse_feature(buf, layer, keys, values, z, x, y, n, out, extent=0):
     """Uma feature: etiquetas (2), tipo (3) e geometria (4)."""
     gtype = 0
     geom = b""
@@ -228,8 +237,9 @@ def _parse_feature(buf, layer, keys, values, z, x, y, n, out):
         return
 
     def conv(pt):
-        lon = -180.0 + (x + pt[0] / EXTENT) / n * 360.0
-        lat_merc = 1 - 2 * (y + pt[1] / EXTENT) / n
+        largura = extent or EXTENT
+        lon = -180.0 + (x + pt[0] / largura) / n * 360.0
+        lat_merc = 1 - 2 * (y + pt[1] / largura) / n
         return (lon, math.degrees(math.atan(math.sinh(math.pi * lat_merc))))
 
     kind = {1: "point", 2: "line", 3: "poly"}.get(gtype)

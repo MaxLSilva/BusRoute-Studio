@@ -73,7 +73,7 @@ class SaveInjectionDialog(tk.Toplevel):
         self.minsize(820, 620)
 
         cabeca = tk.Frame(self, bg=T.BG)
-        cabeca.pack(fill="x", padx=20, pady=(18, 4))
+        cabeca.pack(fill="x", padx=22, pady=(16, 4))
         tk.Label(cabeca, text="Implantar rota no save", bg=T.BG, fg=T.TXT,
                  font=T.font(16, "bold")).pack(anchor="w")
         tk.Label(cabeca, text="A rota fica no jogo como uma linha da Coaches: entra no save, abre o jogo e o autocarro espera-te no terminal.",
@@ -82,7 +82,7 @@ class SaveInjectionDialog(tk.Toplevel):
         self._build_pasta()
 
         corpo = tk.Frame(self, bg=T.BG)
-        corpo.pack(fill="both", expand=True, padx=20, pady=(8, 0))
+        corpo.pack(fill="both", expand=True, padx=22, pady=(8, 0))
         corpo.columnconfigure(1, weight=1)
         corpo.rowconfigure(0, weight=1)
         self._build_lado(corpo)
@@ -90,10 +90,8 @@ class SaveInjectionDialog(tk.Toplevel):
 
         self._build_rodape()
         self.bind("<Escape>", lambda e: self.destroy())
-        try:
-            self.grab_set()
-        except tk.TclError:
-            pass
+        # sem grab: o dialogo e modal de facto (transient + foco), mas o grab
+        # do Tk 9 no Windows rebentava ao fechar e a regra da equipa proibe-o
         self._carregar_perfis()
     # ------------------------------------------------------------- layout
     def _cartao(self, master, titulo, sub=""):
@@ -112,7 +110,7 @@ class SaveInjectionDialog(tk.Toplevel):
         """Barra com a pasta de saves em uso e os atalhos para a mudar."""
         barra = tk.Frame(self, bg=T.PANEL, highlightthickness=1,
                          highlightbackground=T.LINE)
-        barra.pack(fill="x", padx=20, pady=(10, 0))
+        barra.pack(fill="x", padx=22, pady=(10, 0))
         self.pasta_label = tk.Label(barra, text="", bg=T.PANEL, fg=T.MUTED,
                                     font=T.font(8), anchor="w", justify="left")
         self.btn_auto = RBtn(barra, text="Deteção automática", command=self._pasta_auto,
@@ -231,7 +229,7 @@ class SaveInjectionDialog(tk.Toplevel):
 
     def _build_rodape(self):
         rodape = tk.Frame(self, bg=T.BG)
-        rodape.pack(fill="x", padx=20, pady=(10, 16))
+        rodape.pack(fill="x", padx=22, pady=(10, 16))
         opcoes = tk.Frame(rodape, bg=T.BG)
         opcoes.pack(fill="x")
         tk.Label(opcoes, text="Validade", bg=T.BG, fg=T.MUTED,

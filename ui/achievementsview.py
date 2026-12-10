@@ -224,8 +224,13 @@ class AchievementsView(tk.Frame):
         holder.pack(fill="both", expand=True, padx=1, pady=1)
         self.canvas = tk.Canvas(holder, bg=T.PANEL, highlightthickness=0, bd=0)
         self.canvas.pack(side="left", fill="both", expand=True)
-        self.sb = tk.Scrollbar(holder, orient="vertical", command=self.canvas.yview)
+        # barra fina desenhada com tokens: a tk.Scrollbar nativa do Windows
+        # ignora bg/troughcolor e aparecia cinzenta no tema claro
+        self.sb = tk.Canvas(holder, bg=T.PANEL, highlightthickness=0, bd=0, width=6)
         self.sb.pack(side="right", fill="y")
+        self.sb.bind("<Configure>", lambda e: self._paint_sb())
+        self.sb.bind("<Button-1>", self._sb_arrastar)
+        self.sb.bind("<B1-Motion>", self._sb_arrastar)
         self.canvas.configure(yscrollcommand=self._on_yview)
         self.inner = tk.Frame(self.canvas, bg=T.PANEL)
         self.win = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
@@ -239,7 +244,7 @@ class AchievementsView(tk.Frame):
         self.canvas.configure(scrollregion=self.canvas.bbox("all"))
 
     def _on_yview(self, first, last):
-        self.sb.set(first, last)
+        self._paint_sb(float(first), float(last))
         # ao rolar, aparecem cartoes novos: calma, so o que ficou a vista.
         # Se a banda visivel nao mudou (so a scrollregion assentou), nao vale
         # a pena mexer na grelha outra vez.
@@ -249,6 +254,40 @@ class AchievementsView(tk.Frame):
         self._band = band
         self._forget_far_cards()
         self._ensure_near_cards()
+
+    def _paint_sb(self, first=None, last=None):
+        """Desenha a pega da barra de scroll no canvas de 6 px."""
+        bar = getattr(self, "sb", None)
+        if bar is None:
+            return
+        try:
+            if not bar.winfo_exists():
+                return
+            bar.delete("all")
+            if first is None or last is None:
+                first, last = self.canvas.yview()
+            altura = bar.winfo_height()
+            if last - first >= 0.999 or altura <= 4:
+                return
+            y0 = max(2.0, first * altura + 1)
+            y1 = min(altura - 2.0, last * altura - 1)
+            if y1 - y0 < 18:
+                y1 = y0 + 18
+            T.round_rect(bar, 1, y0, 5, y1, 2,
+                         fill=T.mix(T.PANEL, T.MUTED, 0.55), outline="")
+        except tk.TclError:
+            pass
+
+    def _sb_arrastar(self, evento):
+        """Clicar/arrastar na barra move a lista (o Tk nao faz isto sozinho)."""
+        try:
+            altura = max(1, self.sb.winfo_height())
+            first, last = self.canvas.yview()
+            tamanho = max(0.0, last - first)
+            topo = max(0.0, min(1.0 - tamanho, evento.y / altura - tamanho / 2))
+            self.canvas.yview_moveto(topo)
+        except tk.TclError:
+            pass
 
     def _card_band(self, margin):
         """Intervalo de cartoes que vale a pena desenhar (vista + margem).

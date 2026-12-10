@@ -5,7 +5,7 @@ import tkinter as tk
 
 from . import theme as T
 from . import winutil
-from .basemap import BG, BaseMap
+from .basemap import BG as MAP_BG, BaseMap
 from .widgets import RBtn
 
 
@@ -30,7 +30,9 @@ class MapPicker(tk.Toplevel):
         self._order = [c for c in highlight]
         self.selected = current
         self.apply_label = apply_label
-        self.configure(bg=BG)
+        # a janela usa os tokens do tema: o BG da Basemap e o fundo do mapa
+        # (escuro em todos os temas) e nao pode pintar a caixa toda
+        self.configure(bg=T.BG)
         self.transient(master)
         w, h = 980, 660
         sw, sh = master.winfo_screenwidth(), master.winfo_screenheight()
@@ -40,55 +42,56 @@ class MapPicker(tk.Toplevel):
         self.minsize(660, 470)
         self.title(title)
 
-        head = tk.Frame(self, bg=BG)
-        head.pack(fill="x", padx=20, pady=(16, 4))
-        tk.Label(head, text=title, bg=BG, fg=T.TXT, font=T.font(15, "bold")).pack(anchor="w")
+        head = tk.Frame(self, bg=T.BG)
+        head.pack(fill="x", padx=22, pady=(16, 4))
+        tk.Label(head, text=title, bg=T.BG, fg=T.TXT, font=T.font(15, "bold")).pack(anchor="w")
         hint = subtitle or ("Clique nas cidades para marcar ou desmarcar paragens - a rota passa por elas "
                             "pela ordem numerada" if multi else
                             "Arraste para mover - roda do rato para zoom - clique numa cidade")
-        tk.Label(head, text=hint, bg=BG, fg=T.MUTED, font=T.font(8.5)).pack(anchor="w", pady=(3, 0))
+        tk.Label(head, text=hint, bg=T.BG, fg=T.MUTED, font=T.font(8.5)).pack(anchor="w", pady=(3, 0))
 
         search = tk.Frame(self, bg=T.PANEL2, highlightthickness=1, highlightbackground=T.LINE)
-        search.pack(fill="x", padx=20, pady=(10, 10))
+        search.pack(fill="x", padx=22, pady=(10, 12))
         self.entry = tk.Entry(search, bg=T.PANEL2, fg=T.TXT, insertbackground=T.TXT, relief="flat",
                               font=T.font(10), highlightthickness=0)
         self.entry.pack(side="left", fill="x", expand=True, ipady=7, padx=10)
         self.entry.bind("<KeyRelease>", lambda e: self._filter(self.entry.get()))
         self._ph = tk.Label(search, text="Procurar cidade...", bg=T.PANEL2, fg=T.DIM, font=T.font(10))
-        self._ph.place(in_=self.entry, x=8, rely=0.5, anchor="w")
+        self._ph.place(in_=self.entry, x=10, rely=0.5, anchor="w")
         self.entry.bind("<FocusIn>", lambda e: self._ph.place_forget())
-        self.entry.bind("<FocusOut>", lambda e: self._ph.place(in_=self.entry, x=8, rely=0.5, anchor="w")
+        self.entry.bind("<FocusOut>", lambda e: self._ph.place(in_=self.entry, x=10, rely=0.5, anchor="w")
                         if not self.entry.get() else None)
         self.hint = tk.Label(search, text="", bg=T.PANEL2, fg=T.DIM, font=T.font(8))
         self.hint.pack(side="right", padx=10)
 
         holder = tk.Frame(self, bg=T.LINE)
-        holder.pack(fill="both", expand=True, padx=20)
-        self.map = BaseMap(holder, cities=self.cities, bg=BG, on_city=self._click_city)
+        holder.pack(fill="both", expand=True, padx=22)
+        # o mapa mantem a paleta propria (MAP_BG); a moldura e que segue o tema
+        self.map = BaseMap(holder, cities=self.cities, bg=MAP_BG, on_city=self._click_city)
         self.map.pack(fill="both", expand=True, padx=1, pady=1)
         self.map.on_view_change = self._update_foot
         self.map.set_current(current)
         self.map.set_selected(current)
         self.map.set_highlight(self._order, numbered=True)
 
-        foot = tk.Frame(self, bg=BG)
-        foot.pack(fill="x", padx=20, pady=(10, 14))
-        self.foot_left = tk.Label(foot, text="", bg=BG, fg=T.MUTED, font=T.font(8.5, "bold"))
+        foot = tk.Frame(self, bg=T.BG)
+        foot.pack(fill="x", padx=22, pady=(10, 16))
+        self.foot_left = tk.Label(foot, text="", bg=T.BG, fg=T.MUTED, font=T.font(8.5, "bold"))
         self.foot_left.pack(side="left")
         self.btn_apply = RBtn(foot, text=apply_label if multi else "Usar esta cidade",
                               command=self._apply, height=34, radius=10,
                               fill=T.AMBER, hover=T.AMBER2, fg=T.ON_ACCENT, font=T.font(9.5, "bold"),
-                              padx=18, bg=BG)
+                              padx=18, bg=T.BG)
         self.btn_apply.pack(side="right")
         self.btn_zin = RBtn(foot, text="+", command=lambda: self.map.zoom_by(1.35), width=40, height=34,
                             radius=10, fill=T.RAISE, hover=T.LINE2, fg=T.MUTED,
-                            font=T.font(12, "bold"), padx=0, bg=BG)
+                            font=T.font(12, "bold"), padx=0, bg=T.BG)
         self.btn_zin.pack(side="right", padx=(6, 0))
         self.btn_zout = RBtn(foot, text="-", command=lambda: self.map.zoom_by(1 / 1.35), width=40, height=34,
                              radius=10, fill=T.RAISE, hover=T.LINE2, fg=T.MUTED,
-                             font=T.font(12, "bold"), padx=0, bg=BG)
+                             font=T.font(12, "bold"), padx=0, bg=T.BG)
         self.btn_zout.pack(side="right", padx=(6, 0))
-        self.zoom_lbl = tk.Label(foot, text="", bg=BG, fg=T.DIM, font=T.font(8))
+        self.zoom_lbl = tk.Label(foot, text="", bg=T.BG, fg=T.DIM, font=T.font(8))
         self.zoom_lbl.pack(side="right", padx=(0, 10))
 
         self.bind("<Return>", lambda e: self._apply())
@@ -96,7 +99,8 @@ class MapPicker(tk.Toplevel):
         self.after(60, self._start)
 
     def _start(self):
-        winutil.dark_title(self)
+        if T.DARK:
+            winutil.dark_title(self)
         self.map.fit()
         self.entry.focus_set()
         self._update_foot()

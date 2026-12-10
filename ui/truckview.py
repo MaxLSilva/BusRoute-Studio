@@ -209,9 +209,9 @@ class TruckView(tk.Frame):
 
     def _build_form(self):
         outer, form = self._panel(self)
-        outer.grid(row=0, column=0, sticky="ns", padx=(0, 14))
+        outer.grid(row=0, column=0, sticky="ns", padx=(0, 12))
         scroller = ScrollFrame(form, bg=T.PANEL, width=286)
-        scroller.pack(fill="both", expand=True, padx=(16, 8), pady=(12, 10))
+        scroller.pack(fill="both", expand=True, padx=(16, 8), pady=16)
         form = scroller.inner
 
         self._label(form, "TIPO DE TRABALHO").pack(anchor="w")
@@ -301,7 +301,7 @@ class TruckView(tk.Frame):
 
         self.gen_btn = RBtn(form, text="Gerar trabalho", command=self.generate, height=42, radius=12,
                             fill=T.AMBER, hover=T.AMBER2, fg=T.ON_ACCENT, font=T.font(10.5, "bold"))
-        self.gen_btn.pack(fill="x", pady=(8, 6))
+        self.gen_btn.pack(fill="x", pady=(12, 6))
         actions = tk.Frame(form, bg=T.PANEL)
         actions.pack(fill="x")
         self.rand_btn = RBtn(actions, text="Sorteado", command=self._random, height=32, radius=9,
@@ -354,9 +354,9 @@ class TruckView(tk.Frame):
 
     def _build_right(self):
         outer, right = self._panel(self)
-        outer.grid(row=0, column=2, sticky="ns", padx=(14, 0))
+        outer.grid(row=0, column=2, sticky="ns", padx=(12, 0))
         scroller = ScrollFrame(right, bg=T.PANEL, width=294)
-        scroller.pack(fill="both", expand=True, padx=(14, 4), pady=12)
+        scroller.pack(fill="both", expand=True, padx=(16, 4), pady=16)
         self._inner = scroller.inner
         body = self._inner
 

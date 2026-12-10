@@ -44,9 +44,9 @@ class FluxosParagens(unittest.TestCase):
         from ui import appwindow
 
         try:
-            cls.app._running = False
+            cls.app._parar()      # fecha fios e afters: o teste seguinte mede o loop limpo
         except Exception:
-            pass
+            cls.app._running = False
         try:
             cls.root.destroy()
         except Exception:
@@ -61,6 +61,20 @@ class FluxosParagens(unittest.TestCase):
         while time.time() < fim:
             cls.root.update()
             time.sleep(0.01)
+
+    def _fechar_caixa(self, caixa):
+        """Fecha o seletor pelo ciclo do Tk, como a aplicacao faz.
+
+        `destroy()` direto num Toplevel a partir do codigo de teste faz o Tk 9
+        rebentar com access violation no Windows; passar pelo idle e o caminho
+        que o utilizador percorre na app e nao trava.
+        """
+        try:
+            if caixa.winfo_exists():
+                caixa._fechar()
+                self.root.update()
+        except Exception:
+            pass
 
     def setUp(self):
         self.chamadas = []
@@ -110,7 +124,7 @@ class FluxosParagens(unittest.TestCase):
         dialogos = [w for w in self.root.winfo_children() if isinstance(w, ChoiceDialog)]
         self.assertTrue(dialogos, 'o seletor de paragens nao abriu')
         caixa = dialogos[-1]
-        self.addCleanup(lambda: caixa.winfo_exists() and caixa.destroy())
+        self.addCleanup(self._fechar_caixa, caixa)
         chaves = [o['key'] for o in caixa.options][:2]
         for chave in chaves:
             caixa._pick(chave)
@@ -124,7 +138,7 @@ class FluxosParagens(unittest.TestCase):
         self.app._pick_stops()
         self._pump(0.1)
         caixa = [w for w in self.root.winfo_children() if isinstance(w, ChoiceDialog)][-1]
-        self.addCleanup(lambda: caixa.winfo_exists() and caixa.destroy())
+        self.addCleanup(self._fechar_caixa, caixa)
         for chave in [o['key'] for o in caixa.options][:3]:
             caixa._pick(chave)
         self.assertEqual(len(caixa.selected), 3)
