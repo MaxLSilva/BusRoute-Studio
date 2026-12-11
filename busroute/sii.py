@@ -178,7 +178,7 @@ class SaveSii:
     def aplicar(self, substituicoes):
         """Aplica {nome: bloco} de uma vez e devolve o texto final.
 
-        As substituicoes sao aplicadas de baixo para cima para que os indices
+        As substituicoes são aplicadas de baixo para cima para que os indices
         das unidades seguintes continuem validos.
         """
         alvos = [unidade for unidade in self.unidades if unidade.nome in substituicoes]
@@ -202,7 +202,7 @@ class SaveSii:
         return resultado
 
     def tempo_jogo(self):
-        """Minutos de jogo da economy (0 se nao existir)."""
+        """Minutos de jogo da economy (0 se não existir)."""
         economia = self.primeira("economy")
         if economia is None:
             return 0

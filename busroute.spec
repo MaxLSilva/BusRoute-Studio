@@ -13,7 +13,9 @@ a = Analysis(
     ["main.py"],
     pathex=[],
     binaries=[],
-    datas=[("assets/busroute.ico", "assets")],
+    # o plugin de telemetria viaja com a app e instala-se sozinho no ETS2
+    datas=[("assets/busroute.ico", "assets"),
+           ("assets/ets2_busser_telemetry.dll", "assets")],
     hiddenimports=hidden,
     hookspath=[],
     runtime_hooks=[],

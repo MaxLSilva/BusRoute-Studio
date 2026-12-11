@@ -1,15 +1,17 @@
 # -*- coding: utf-8 -*-
 """Junta o catalogo das conquistas com o estado real do jogador (Steam + save).
 
-Nao inventa progresso: cada conquista tem uma fonte ("steam" quando a Steam
+Não inventa progresso: cada conquista tem uma fonte ("steam" quando a Steam
 registou o desbloqueio, "save" quando o save do jogo prova o requisito,
-"estimado" quando so sabemos parte, "desconhecido" quando nao ha dados).
+"estimado" quando só sabemos parte, "desconhecido" quando não ha dados).
 """
 from __future__ import annotations
 
 import json
 import os
 import re
+import threading
+import time
 
 from . import achievements as A
 from . import ets2
@@ -208,7 +210,8 @@ def _sources_key():
 # Decifrar o save e contar os ficheiros do perfil gasta segundos de Python puro.
 # Com um so processo a interface encravava (o GIL e um so): a leitura corre num
 # processo separado e o resultado volta como dicionario JSON.
-_READER = {"busy": None, "snapshot": None, "key": None, "error": None}
+_READER = {"busy": None, "snapshot": None, "key": None, "error": None,
+           "started": 0.0, "out": None, "done": False}
 
 _READER_FLAG = "--busroute-read-goals"
 
@@ -299,13 +302,33 @@ def run_reader_if_asked(argv=None):
     return True
 
 
+def _coletar_leitor(proc):
+    """Lê o tubo num fio proprio.
+
+    O JSON das conquistas pode passar os 64 KB do tubo do Windows. Se o fio
+    principal só fizesse ``poll()``, o leitor ficava preso a escrever e nunca
+    terminava; e ler no fio principal com ``communicate(timeout=...)`` era o
+    que engasgava a interface. Assim o fio principal nunca espera.
+    """
+    try:
+        out, _err = proc.communicate()
+    except Exception:
+        out = None
+    if _READER.get("busy") is proc:
+        _READER["out"] = out
+        _READER["done"] = True
+
+
 def start_reader(root_dir):
     """Lanca o processo leitor (só depois de root_dir estar no sys.path)."""
     import subprocess
-    _READER["busy"] = subprocess.Popen(
+    proc = subprocess.Popen(
         _reader_cmd(), cwd=root_dir,
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
         env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    _READER.update({"busy": proc, "started": time.monotonic(),
+                    "out": None, "done": False})
+    threading.Thread(target=_coletar_leitor, args=(proc,), daemon=True).start()
 
 
 def poll_reader():
@@ -313,11 +336,25 @@ def poll_reader():
     proc = _READER["busy"]
     if proc is None:
         return None
-    try:
-        out, _err = proc.communicate(timeout=0.01)
-    except Exception:
+    if not _READER.get("done"):
+        inicio = _READER.get("started") or 0.0
+        if inicio and time.monotonic() - inicio > 25.0:
+            _READER["busy"] = None
+            _READER["done"] = False
+            _READER["error"] = "o leitor demorou demasiado"
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            return ("err", _READER["error"])
         return None
+    out = _READER.get("out")
     _READER["busy"] = None
+    _READER["done"] = False
+    _READER["out"] = None
+    if out is None:
+        _READER["error"] = "não consegui ler a saída do leitor"
+        return ("err", _READER["error"])
     try:
         data = json.loads(out)
         _READER["snapshot"] = SnapshotSummary(data)
@@ -325,12 +362,12 @@ def poll_reader():
         _READER["error"] = None
         return ("ok", _READER["snapshot"])
     except (ValueError, TypeError) as exc:
-        _READER["error"] = "saida ilegivel (%s)" % exc
+        _READER["error"] = "saída ilegivel (%s)" % exc
         return ("err", _READER["error"])
 
 
 def cached_snapshot():
-    """Ultimo snapshot lido (reaproveitado enquanto o save nao muda)."""
+    """Ultimo snapshot lido (reaproveitado enquanto o save não muda)."""
     snap = _READER["snapshot"]
     if snap is not None and _READER["key"] == _sources_key():
         return snap

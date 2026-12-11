@@ -3,9 +3,9 @@
 O estilo oficial (live-map.04426b3aabd9.js) desenha o mapa com tres fontes:
 os tiles do jogo (estradas, areas e cidades), "water.geojson" (lagos, rios e
 mar, em MultiPolygon) e "countries.geojson" (fronteiras, em MultiLineString).
-O fundo #272c2e e o continente: os tiles do jogo nao trazem poligonos de terra.
+O fundo #272c2e e o continente: os tiles do jogo não trazem poligonos de terra.
 
-Os ficheiros sao descarregados uma vez para %LOCALAPPDATA%\BusRouteETS2\geo e
+Os ficheiros são descarregados uma vez para %LOCALAPPDATA%\BusRouteETS2\geo e
 ficam em cache. Qualquer falha devolve None: o mapa desenha-se sem essa camada,
 nunca com uma excepcao.
 """
@@ -73,7 +73,7 @@ def _ler(chave: str):
 
 
 def obter(chave: str):
-    """Dados ja em memoria, ou None (sem ir a rede)."""
+    """Dados já em memoria, ou None (sem ir a rede)."""
     with _lock:
         return _dados.get(chave)
 
@@ -96,7 +96,7 @@ def carregar(chave: str):
 
 
 def _indexar():
-    """Constrói os indícios de agua (so uma vez, no fio do Tk e uma vez so)."""
+    """Constrói os indícios de agua (só uma vez, no fio do Tk e uma vez só)."""
     global _caixas, _por_lat, _buckets
     aneis = aneis_agua()
     if not aneis:
@@ -205,7 +205,7 @@ BUCKET_ALTURA = 0.25      # graus; 232 aneis do mundo divididos por faixa
 
 
 def poligonos_agua():
-    """Agua dos tiles do mapa, ja dividida por poligonos.
+    """Agua dos tiles do mapa, já dividida por poligonos.
 
     Ficou sem uso quando o mapa nativo do HaulMP saiu da app; fica porque
     custa nada e o site descreve assim a feicao (o mar com os continentes

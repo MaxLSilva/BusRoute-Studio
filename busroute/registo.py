@@ -36,7 +36,7 @@ def _pasta():
 
 
 def caminho():
-    """Caminho do ficheiro de log ("" quando nao foi possivel abrir)."""
+    """Caminho do ficheiro de log ("" quando não foi possivel abrir)."""
     return _estado["caminho"]
 
 
@@ -52,7 +52,7 @@ def iniciar(nome="aplicativo"):
 
     def apanhar(tipo, valor, rasto):
         registar(valor if valor is not None else tipo,
-                 contexto="excecao nao tratada", rasto=rasto)
+                 contexto="excecao não tratada", rasto=rasto)
 
     sys.excepthook = apanhar
     threading.excepthook = lambda args: registar(
@@ -139,7 +139,7 @@ def registar(exc, contexto="", rasto=None, aviso=False):
 
 
 def relatorio_pendente():
-    """Ultima falha ainda nao mostrada na interface ("" depois de vista)."""
+    """Ultima falha ainda não mostrada na interface ("" depois de vista)."""
     return _estado["pendente"]
 
 

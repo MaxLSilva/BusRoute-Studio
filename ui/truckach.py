@@ -40,7 +40,7 @@ def job_plan_hint(row):
 class TruckAchievements(tk.Frame):
     """Duas listas: o que este trabalho ajuda e o que falta no catalogo.
 
-    Recebe as linhas prontas (key, nome, progresso, dica) para nao depender
+    Recebe as linhas prontas (key, nome, progresso, dica) para não depender
     de o leitor de conquistas ter respondido a tempo.
     """
 
@@ -176,7 +176,7 @@ class TruckAchievements(tk.Frame):
 
 
 def catalog_plan_rows():
-    """Linhas de reserva quando o save ainda nao chegou (sem progresso)."""
+    """Linhas de reserva quando o save ainda não chegou (sem progresso)."""
     out = []
     for row in ACH.ACHIEVEMENTS:
         if row["g"] not in TRUCK_GROUPS:
@@ -189,6 +189,6 @@ def catalog_plan_rows():
                     break
         out.append({"key": row["k"], "name": row["n"], "desc": row["d"], "max": row["p"] or 1,
                     "current": 0, "done": False, "group": row["g"],
-                    "hint": hint or "Escolhe um trabalho do genero e leva-o ate ao fim.",
+                    "hint": hint or "Escolhe um trabalho do genero e leva-o até ao fim.",
                     "plan_kind": "auto"})
     return out

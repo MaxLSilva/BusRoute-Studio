@@ -3,10 +3,16 @@
 Cobre o que o utilizador faz a mao: escolher paragens, tirar uma, limpar
 todas e usar o seletor (aplicar e limpar). Corre sem mostrar janelas.
 """
+
+# Sem rede nos testes: o guard desliga o TileCache do HaulMP na AppWindow.
+import os as _os
+_os.environ.setdefault("BRS_SEM_REDE", "1")
+
 import os
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 
 def _tk_disponivel():
@@ -145,6 +151,51 @@ class FluxosParagens(unittest.TestCase):
         caixa._limpar()
         self.assertEqual(caixa.selected, [])
         self.assertTrue(caixa.count.cget('text').startswith('0 de'))
+
+    def _info_arranque(self):
+        return {
+            'truckersmp': {'ok': True, 'path': r'C:\TMP\TruckersMP-Launcher.exe',
+                           'running': False, 'game_running': False,
+                           'hint': r'C:\TMP\TruckersMP-Launcher.exe'},
+            'normal': {'ok': False, 'path': None, 'running': False, 'hint': None},
+            'haulmp': {'ok': True, 'path': r'C:\HaulMP\HaulMP.exe',
+                       'running': True, 'hint': r'C:\HaulMP\HaulMP.exe'},
+        }
+
+    def test_dialogo_de_arranque_mostra_deteccao(self):
+        from ui import appwindow
+        from ui.widgets import ChoiceDialog
+
+        info = self._info_arranque()
+        with mock.patch.object(appwindow.launcher, 'detect', return_value=info):
+            self.app._open_launcher()
+        self._pump(0.1)
+        caixas = [w for w in self.root.winfo_children() if isinstance(w, ChoiceDialog)]
+        self.assertTrue(caixas, 'o seletor de arranque nao abriu')
+        caixa = caixas[-1]
+        self.addCleanup(self._fechar_caixa, caixa)
+        self.assertEqual([o['key'] for o in caixa.options],
+                         ['truckersmp', 'normal', 'haulmp'])
+        self.assertEqual([o['meta'] for o in caixa.options],
+                         ['pronto', 'em falta', 'a correr'])
+        self.assertEqual(caixa.options[0]['name'], 'TruckersMP')
+        self.assertEqual(caixa.options[1]['meta_fg'], appwindow.T.DIM)
+
+    def test_lancar_guarda_ultima_escolha(self):
+        from ui import appwindow
+
+        info = self._info_arranque()
+        with mock.patch.object(appwindow.launcher, 'launch',
+                               return_value=(True, 'HaulMP a abrir.')) as abrir, \
+                mock.patch.object(self.app, '_toast') as toast:
+            self.app._launch_mode('haulmp', info)
+        abrir.assert_called_once_with('haulmp', info)
+        toast.assert_called_once_with('HaulMP a abrir.', 'ok')
+        self.assertEqual(self.app.settings['launch_mode'], 'haulmp')
+
+    def test_botao_jogar_esta_no_cabecalho(self):
+        self.assertTrue(self.app.play_btn.winfo_ismapped())
+        self.assertTrue(self.app.play_btn.winfo_exists())
 
 
 if __name__ == '__main__':

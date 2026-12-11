@@ -1,4 +1,4 @@
-"""Dataset base do BusRoute Studio: cidades ETS2, DLCs e ônibus do DLC Coaches."""
+"""Dataset base do BusRoute Studio: cidades ETS2, DLCs e autocarros do DLC Coaches."""
 from __future__ import annotations
 
 DLC_ORDER = [

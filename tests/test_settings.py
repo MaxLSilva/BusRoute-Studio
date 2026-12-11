@@ -1,3 +1,8 @@
+
+# Sem rede nos testes: o guard desliga o TileCache do HaulMP na AppWindow.
+import os as _os
+_os.environ.setdefault("BRS_SEM_REDE", "1")
+
 import os, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import unittest

@@ -1,6 +1,6 @@
 """Mapa do HaulMP desenhado como no site (map.haulmp.com).
 
-Os dados sao os mesmos do site: tiles vectoriais em /tiles/{z}/{x}/{y}.pbf,
+Os dados são os mesmos do site: tiles vectoriais em /tiles/{z}/{x}/{y}.pbf,
 fronteiras e agua em GeoJSON, e a paleta do proprio estilo MapLibre. O site
 renderiza com WebGL; aqui o mesmo estilo e desenhado num Canvas do Tk com a
 mesma projecao (Web Mercator), as mesmas cores e as mesmas larguras de linha
@@ -128,7 +128,7 @@ def _thin(ring, cap):
 
 
 def _flat(cuts):
-    """Junta trocos num so caminho, repetindo o ultimo ponto entre eles."""
+    """Junta trocos num só caminho, repetindo o ultimo ponto entre eles."""
     out = []
     for cut in cuts:
         if len(cut) < 4:

@@ -959,7 +959,7 @@ def config_cfg():
 def ativar_saves_texto():
     """Muda o ETS2 para gravar em texto (``g_save_format "2"``).
 
-    Os saves binarios nao deixam ler nem escrever as paragens; em texto a app
+    Os saves binarios não deixam ler nem escrever as paragens; em texto a app
     consegue implantar a rota. Guarda uma copia do config.cfg antes de mexer.
     Devolve ``(ok, mensagem)`` pronta a mostrar.
     """

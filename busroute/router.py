@@ -53,6 +53,9 @@ def _edge_weight(km, style):
     if style == "cenica":
         # rotas secundarias: trechos curtos e muitos waypoints
         return km * (1.0 + 0.30 * max(0.0, 1.0 - km / 150.0)) + 12.0
+    if style == "conforto":
+        # trechos mais calmos: prefere ligeiramente ligacoes directas
+        return km * 1.01
     return km
 
 
@@ -61,10 +64,10 @@ def build_graph(dlcs, k=GRAPH_NEIGHBOURS):
     """Grafo de cidades ligadas as k mais proximas (guardado por conjunto de DLCs).
 
     Sem cache, cada rota recalculava as distancias entre as 136 cidades (uma
-    matriz completa) e so depois procurava o caminho -- de longe a parte mais
+    matriz completa) e só depois procurava o caminho -- de longe a parte mais
     cara. O resultante depende apenas dos DLCs ativos, por isso fica guardado.
 
-    Ligar so as k mais vizinhas parte o grafo em pedacos: nenhuma ligacao salta
+    Ligar só as k mais vizinhas parte o grafo em pedacos: nenhuma ligacao salta
     o mar (a Islandia ficava inalcancavel) e as pontas da Europa ainda menos.
     Depois de ligar os vizinhos, junta-se ainda a vizinhanca grande (k_wide) e
     uma malha de 450 km, para nenhum par honesto ficar sem rota.
@@ -149,7 +152,7 @@ def _chain_path(graph, chain, style):
     """Rota que passa por ``chain`` por ordem, sem repetir cidades.
 
     Devolve None se algum troco for inalcancavel ou se a ligacao entre dois
-    trocos obrigar a voltar a uma cidade ja visitada (A -> B -> A).
+    trocos obrigar a voltar a uma cidade já visitada (A -> B -> A).
     """
     path = []
     hops = list(zip(chain, chain[1:]))
@@ -186,7 +189,7 @@ def _route_with_stops(graph, origin, wanted, dest, style):
             return sub, rest
     return None, []
 
-def _segment_speed(a, b, km):
+def _segment_speed(a, b, km, style="rapida"):
     base = 74.0
     if km > 180:
         base = 88.0
@@ -196,6 +199,13 @@ def _segment_speed(a, b, km):
         base -= 6.0
     if a["tier"] == 1 and b["tier"] == 1:
         base -= 5.0
+    # o perfil tambem muda o ritmo, nao so o tracado
+    if style == "conforto":
+        base *= 0.90
+    elif style == "cenica":
+        base *= 0.92
+    elif style == "economica":
+        base *= 0.96
     return base
 
 
@@ -213,8 +223,14 @@ def plan_route(origin, dest, coach_id="scania_touring", dlcs=("base",), style="r
     """Gera a rota completa entre duas cidades.
 
     stops (lista de ids) forca paragens intermedas: o tracado passa
-    obrigatoriamente por essas cidades, pela ordem indicada. terminals=False
-    so faz parar onde ha passageiros marcados (DLCs grande) ou trocos longos.
+    obrigatoriamente por essas cidades, pela ordem indicada.
+
+    Estilos:
+      rapida/direta/economica/cenica  -> so para onde o utilizador escolheu
+      conforto                        -> para nas cidades intermedas (tier 2+)
+                                         e em trocos longos (terminals)
+      direta                          -> zero paragens: devolve apenas a origem
+                                         e o destino, sem descansos a meio.
     """
     if origin == dest:
         raise ValueError("Origem e destino precisam ser diferentes.")
@@ -229,11 +245,14 @@ def plan_route(origin, dest, coach_id="scania_touring", dlcs=("base",), style="r
 
     graph = build_graph(dlcs)
 
-    # paragens escolhidas no mapa: o tracado passa por elas pela ordem pedida
+    direct = style == "direta"
+    # paragens escolhidas no mapa: o tracado passa por elas pela ordem pedida.
+    # Uma rota direta nao tem paragens: e mesmo so origem -> destino.
     wanted = []
-    for cid in (stops or []):
-        if cid in ids and cid not in (origin, dest) and cid not in wanted:
-            wanted.append(cid)
+    if not direct:
+        for cid in (stops or []):
+            if cid in ids and cid not in (origin, dest) and cid not in wanted:
+                wanted.append(cid)
     path, forced = _route_with_stops(graph, origin, wanted, dest, style)
     if path is None:
         # caminhos encadeados podem ter lacos (A->B->A); a rota direta e fiavel
@@ -302,22 +321,25 @@ def plan_route(origin, dest, coach_id="scania_touring", dlcs=("base",), style="r
     for i in range(len(pts) - 1):
         a, b = pts[i], pts[i + 1]
         km = road_km(a, b)
-        seg_min = km / _segment_speed(a, b, km) * 60.0
+        seg_min = km / _segment_speed(a, b, km, style) * 60.0
         clock += seg_min
         cumulative += km
         drive_acc += seg_min
         drive_min += seg_min
 
         rest = False
-        if drive_acc >= REST_AFTER_MIN:
+        # rota direta: sem descansos a meio (o servico e mesmo de ponta a ponta)
+        if drive_acc >= REST_AFTER_MIN and not direct:
             clock += REST_DURATION_MIN
             drive_acc = 0.0
             rest_stops += 1
             rest = True
 
         kind = "dest" if i + 1 == len(pts) - 1 else "via"
-        is_stop = (kind == "dest" or b["id"] in forced_set or (terminals and b["tier"] >= 2)
-                   or km > 130)
+        # paragens automaticas so no perfil conforto; nos restantes so param
+        # as cidades que o utilizador escolheu (rota direta = nenhuma)
+        auto_stop = style == "conforto" and (b["tier"] >= 2 or km > 130)
+        is_stop = kind == "dest" or b["id"] in forced_set or auto_stop
 
         if kind == "dest":
             alight, board = pax, 0
@@ -333,12 +355,38 @@ def plan_route(origin, dest, coach_id="scania_touring", dlcs=("base",), style="r
         boarded += board
         if kind == "dest":
             pax = 0
-        dwell = (URBAN_PENALTY_MIN if is_stop else 0) + (REST_DURATION_MIN if rest else 0)
+        urban = URBAN_PENALTY_MIN + (5 if (style == "conforto" and is_stop) else 0)
+        dwell = (urban if is_stop else 0) + (REST_DURATION_MIN if rest else 0)
         if kind == "dest":
             dwell = 0                          # o servico termina na chegada
 
         points.append(_point(b, kind, cumulative, clock, pax, board, alight, dwell, is_stop, rest))
         clock += dwell
+
+    # ---- rota direta: colapsa tudo a origem -> destino -------------------
+    if direct:
+        origem = dict(points[0])
+        destino = dict(points[-1])
+        chegada = int(round(depart_min + TERMINAL_MIN + drive_min))
+        destino.update({
+            "km_from_start": round(cumulative, 1),
+            "arrive_min": chegada,
+            "arrive": fmt_clock(chegada),
+            "depart_min": chegada,
+            "depart": fmt_clock(chegada),
+            "alight": start_pax,
+            "board": 0,
+            "pax_on": 0,
+            "dwell": 0,
+            "stop": True,
+            "rest": False,
+            "forced": False,
+            "kind": "dest",
+        })
+        origem["stop"] = True
+        origem["forced"] = False
+        points = [origem, destino]
+        rest_stops = 0
 
     # ---- economia -----------------------------------------------------
     total_km = cumulative
@@ -355,9 +403,11 @@ def plan_route(origin, dest, coach_id="scania_touring", dlcs=("base",), style="r
     revenue = max(revenue, total_km * 0.55)
 
     fuel_l = total_km * coach["consumption"] / 100.0
+    # o perfil economico evita autoestradas: menos portagens, mais estrada
+    fator_toll = 0.45 if style == "economica" else 1.0
     costs = {
         "fuel": round(fuel_l * FUEL_PRICE, 2),
-        "tolls": round(total_km * 0.6 * TOLL_KM, 2),
+        "tolls": round(total_km * 0.6 * TOLL_KM * fator_toll, 2),
         "driver": round(drive_min / 60.0 * DRIVER_WAGE_H, 2),
         "maint": round(total_km * 0.055, 2),
     }
@@ -380,6 +430,7 @@ def plan_route(origin, dest, coach_id="scania_touring", dlcs=("base",), style="r
         "stops": stop_points,
         "coach": coach,
         "style": style,
+        "direct": direct,
         "night": bool(night),
         "depart_min": depart_min,
         "depart": fmt_clock(depart_min),
@@ -412,7 +463,7 @@ def random_trip(dlcs=("base",), style="rapida", coach_id="scania_touring", seed=
                 origin=None, dest=None):
     """Sorteia uma rota interessante (distancia media/longa).
 
-    origin/dest, quando dados, fixam uma ponta e sorteiam so a outra.
+    origin/dest, quando dados, fixam uma ponta e sorteiam só a outra.
     """
     rng = random.Random(seed)
     pool = [c["id"] for c in cities_for_dlcs(tuple(dlcs or ("base",)))]

@@ -8,7 +8,7 @@ from . import theme as T
 
 
 class ScrollFrame(tk.Frame):
-    """Frame com barra de scroll so quando o conteudo nao cabe."""
+    """Frame com barra de scroll só quando o conteudo não cabe."""
 
     def __init__(self, master, bg=None, width=8, height=None):
         bg = bg or master.cget("bg")
@@ -162,7 +162,7 @@ class RBtn(tk.Canvas):
         return "break"
 
     def _animar(self):
-        """Leva o brilho do hover de onde esta ate ao alvo em passos suaves.
+        """Leva o brilho do hover de onde esta até ao alvo em passos suaves.
 
         Um hover seco (troca instantanea de cor) parece duro; 3 a 5 fotogramas
         de 16 ms dao a sensacao de material que responde.
@@ -342,7 +342,7 @@ class Segmented(tk.Canvas):
             self.command(value)
 
     def set_enabled(self, enabled):
-        """Tranca o controlo (as cargas pesadas nao encadeiam, por exemplo)."""
+        """Tranca o controlo (as cargas pesadas não encadeiam, por exemplo)."""
         self.enabled = bool(enabled)
         try:
             self.configure(cursor="hand2" if self.enabled else "arrow")
@@ -376,7 +376,7 @@ class Segmented(tk.Canvas):
             self.set(key, notify=True)
 
     def _animar(self, idx):
-        """Desliza o realce do segmento activo ate ao escolhido em 120 ms."""
+        """Desliza o realce do segmento activo até ao escolhido em 120 ms."""
         alvo = float(idx)
         if self._anim is not None:
             try:
@@ -430,6 +430,54 @@ class Segmented(tk.Canvas):
             else:
                 color = T.MUTED if self.enabled else T.DIM
             self.create_text(i * seg + seg / 2, h / 2, text=label, fill=color, font=self._font)
+
+
+class ProfileGrid(tk.Frame):
+    """Grelha de perfis de viagem (2 colunas), um escolhido de cada vez.
+
+    O Segmented de 3 opcoes ja nao servia para cinco perfis: cinco etiquetas
+    numa linha ficavam esmagadas. Aqui cada perfil tem um botao inteiro e o
+    escolhido fica em amber, por isso le-se de relance qual esta ativo.
+    """
+
+    def __init__(self, master, options, value=None, command=None, columns=2, bg=None):
+        bg = bg or master.cget("bg")
+        super().__init__(master, bg=bg)
+        self.options = list(options)          # [(key, label)]
+        self.value = value or self.options[0][0]
+        self.command = command
+        self.buttons = {}
+        for i, (key, label) in enumerate(self.options):
+            botao = RBtn(self, text=label, command=lambda k=key: self._escolher(k),
+                         height=30, radius=8, padx=8, font=T.font(8.6, "bold"), bg=bg)
+            botao.grid(row=i // columns, column=i % columns, sticky="ew",
+                       padx=(0 if i % columns == 0 else 4, 0), pady=3)
+            self.buttons[key] = botao
+        for c in range(columns):
+            self.grid_columnconfigure(c, weight=1)
+        self._pintar()
+
+    def _escolher(self, key):
+        if key != self.value:
+            self.set(key, notify=True)
+
+    def set(self, key, notify=False):
+        """Compativel com o Segmented: mover a escolha sem (ou com) aviso."""
+        if key not in self.buttons:
+            return
+        self.value = key
+        self._pintar()
+        if notify and self.command:
+            self.command(key)
+
+    def _pintar(self):
+        for key, botao in self.buttons.items():
+            on = key == self.value
+            botao.restyle(
+                fill=T.mix(T.PANEL, T.AMBER, 0.86) if on else T.mix(T.PANEL, "#ffffff", 0.04),
+                hover=T.mix(T.PANEL, T.AMBER, 0.94) if on else T.RAISE,
+                fg=T.ON_ACCENT if on else T.MUTED,
+                border=T.AMBER2 if on else T.LINE)
 
 
 # ---------------------------------------------------------------- switch
@@ -745,7 +793,7 @@ class ComboButton(tk.Canvas):
 
     @staticmethod
     def _truncar(texto, fonte, largura):
-        """Corta com "…" quando o nome nao cabe na largura disponivel."""
+        """Corta com "…" quando o nome não cabe na largura disponivel."""
         if T.measure(fonte, texto) <= largura:
             return texto
         corte = texto
@@ -786,7 +834,7 @@ class ComboButton(tk.Canvas):
 
 # ---------------------------------------------------------------- toast
 class Toast(tk.Toplevel):
-    """Aviso flutuante com entrada suave (fade + deslize) e saida discreta."""
+    """Aviso flutuante com entrada suave (fade + deslize) e saída discreta."""
 
     _current = None
     MAX_W = 320                # largura maxima do aviso, ja com padding
@@ -837,7 +885,7 @@ class Toast(tk.Toplevel):
 
     @staticmethod
     def _wrap(texto, fonte, largura):
-        """Quebra o aviso por palavras; palavras coladas sao cortadas."""
+        """Quebra o aviso por palavras; palavras coladas são cortadas."""
         largura = max(60, largura)
         linhas = []
         for paragrafo in str(texto).splitlines() or [""]:
@@ -1070,9 +1118,9 @@ class ChoiceDialog(tk.Toplevel):
             pass
 
     def _fechar(self):
-        """Retira a janela ja e destroi no ciclo seguinte do Tk.
+        """Retira a janela já e destroi no ciclo seguinte do Tk.
 
-        Destruir o Toplevel a meio de um callback (por exemplo, logo apos o
+        Destruir o Toplevel a meio de um callback (por exemplo, logo após o
         clique numa linha) faz o Tk 9 rebentar com access violation no
         Windows. Escondê-lo aqui e deixar o destroy para o idle mantem o
         utilizador a ver a janela desaparecer e o processo inteiro.
@@ -1109,15 +1157,21 @@ class ChoiceDialog(tk.Toplevel):
         self._apagar(pendentes)
 
     def _apagar(self, pendentes):
-        for widget in pendentes[:self.APAGAR]:
+        # Listas grandes (as 236 cidades) demoram ~0,8 s a destruir todas as
+        # linhas. Em lotes de 14 o event loop ainda levava ~100 ms por lote;
+        # a 3 linhas cada 7 ms o trabalho fica invisivel e o Tk respira.
+        grande = len(pendentes) > 80
+        lote = 3 if grande else self.APAGAR
+        for widget in pendentes[:lote]:
             try:
                 widget.destroy()
             except tk.TclError:
                 pass
-        del pendentes[:self.APAGAR]
+        del pendentes[:lote]
         if pendentes:
             try:
-                self._apagar_id = self.after(1, lambda: self._apagar(pendentes))
+                self._apagar_id = self.after(7 if grande else 1,
+                                             lambda: self._apagar(pendentes))
             except tk.TclError:
                 pass
             return
@@ -1159,7 +1213,7 @@ class ChoiceDialog(tk.Toplevel):
 
     # --------------------------------------------------------------- lista
     # Linhas construidas por ciclo do Tk. As 238 cidades de uma vez custavam
-    # ~1 s de event loop parado (o seletor parecia abrir "em camera lenta" e os
+    # ~1 s de event loop parado (o seletor parecia abrir "em câmara lenta" e os
     # temas claros ainda pagavam a repintura toda); em lotes pequenos a lista
     # aparece preenchida a vista e o Tk respira entre eles.
     LOTE = 9
@@ -1221,7 +1275,15 @@ class ChoiceDialog(tk.Toplevel):
                 return
         except tk.TclError:
             return
-        fim = min(len(self._fila), self._fila_i + self.LOTE)
+        # Nas listas longas enche-se a parte visivel de uma vez e depois
+        # cresce-se em lotes pequenos: a primeira dezena de cidades aparece
+        # logo e as restantes entram sem um bloqueio de 100 ms no meio.
+        grande = len(self._fila) > 60
+        if grande:
+            lote = 7 if self._fila_i == 0 else 3
+        else:
+            lote = self.LOTE
+        fim = min(len(self._fila), self._fila_i + lote)
         while self._fila_i < fim:
             tipo, dado = self._fila[self._fila_i]
             self._fila_i += 1
@@ -1245,7 +1307,8 @@ class ChoiceDialog(tk.Toplevel):
                 self._highlight(alvo, scroll=True)
             return
         try:
-            self._lote_id = self.after(1, lambda: self._pintar_lote(geracao))
+            self._lote_id = self.after(6 if grande else 1,
+                                       lambda: self._pintar_lote(geracao))
         except tk.TclError:
             self._lote_id = None
 
@@ -1278,7 +1341,8 @@ class ChoiceDialog(tk.Toplevel):
         nome = tk.Label(topo, text=opt.get("name", ""), bg=base, fg=T.TXT,
                         font=T.font(10.5, "bold"), anchor="w")
         nome.pack(side="left")
-        meta = tk.Label(topo, text=opt.get("meta", ""), bg=base, fg=T.AMBER2,
+        meta = tk.Label(topo, text=opt.get("meta", ""), bg=base,
+                        fg=opt.get("meta_fg") or T.AMBER2,
                         font=T.mono_font(9, "bold"), anchor="e")
         meta.pack(side="right")
         pecas = [row, corpo, topo, nome, meta, barra]

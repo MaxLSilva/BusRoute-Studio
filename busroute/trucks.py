@@ -1,7 +1,7 @@
 """Catalogo de camioes, reboques e cargas do ETS2 (jogo base, 1.62).
 
-Os numeros sao os do jogo/folheto quando existem (precos dos reboques e das
-cargas) e estimativas marcadas como tal quando o jogo nao os publica (consumo
+Os numeros são os do jogo/folheto quando existem (precos dos reboques e das
+cargas) e estimativas marcadas como tal quando o jogo não os publica (consumo
 medio carregado, custo por km). Nada aqui depende da DLL de telemetria: e
 apenas o catalogo que o gerador de cargas usa para calcular o trabalho.
 """
@@ -184,10 +184,10 @@ TRAILER_BY_ID = {t["id"]: t for t in TRAILERS}
 
 # tipos de trabalho do mercado (o jogo tem estes cinco)
 JOB_TYPES = [
-    ("quick", "Quick Job", "Camiao e reboque da empresa: nao pagas combustivel, portagens nem reparacoes."),
+    ("quick", "Quick Job", "Camiao e reboque da empresa: não pagas combustivel, portagens nem reparacoes."),
     ("freight", "Freight Market", "O teu camiao com reboque da empresa: pagas tudo e ganhas mais."),
     ("cargo", "Cargo Market", "O teu camiao e o teu reboque proprio: a carga tem de coincidir com o reboque."),
-    ("heavy", "Cargas Pesadas", "Carga do Heavy Cargo Pack: reboque de eixos direcionais e ate 61 t."),
+    ("heavy", "Cargas Pesadas", "Carga do Heavy Cargo Pack: reboque de eixos direcionais e até 61 t."),
     ("special", "Transporte Especial", "Carga sobredimensionada com escolta: 20 m de comprimento e 6 m de largura."),
 ]
 JOB_TYPE_LABEL = {k: label for k, label, _d in JOB_TYPES}
@@ -278,7 +278,7 @@ def cargo_by_name(name, trailer_id=None):
 def cargos_for_job(job_type, trailer_id=None):
     """Cargas validas para um tipo de trabalho e reboque (o caso cogido da 1.62).
 
-    Sem reboque devolve todas as cargas do tipo; com reboque so as que ele leva.
+    Sem reboque devolve todas as cargas do tipo; com reboque só as que ele leva.
     """
     if job_type == "special":
         return cargos_for("special_low")
@@ -293,7 +293,7 @@ def cargos_for_job(job_type, trailer_id=None):
 
 
 def trailer_for_job(job_type, trailer_id):
-    """Reboque de um tipo de trabalho: Pesadas e Especiais nao usam o do jogador."""
+    """Reboque de um tipo de trabalho: Pesadas e Especiais não usam o do jogador."""
     if job_type == "special":
         return "special_low"
     if job_type == "heavy":
@@ -311,7 +311,7 @@ def job_needs_own_truck(job_type):
 
 
 def job_needs_own_trailer(job_type):
-    """Cargo Market, Pesadas e Especiais so com reboque proprio."""
+    """Cargo Market, Pesadas e Especiais só com reboque proprio."""
     return job_type in ("cargo", "heavy", "special")
 
 
@@ -372,7 +372,7 @@ INTERIOR_LABEL = {
 
 
 def editions_for(truck_id):
-    """Edicoes disponiveis para o camiao (so o DAF tem as da 1.62)."""
+    """Edicoes disponiveis para o camiao (só o DAF tem as da 1.62)."""
     if truck_id in EDITION_MODELS:
         return ["standard", "emerald", "sapphire", "czech30"]
     return ["standard"]

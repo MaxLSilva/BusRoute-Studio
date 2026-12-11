@@ -20,7 +20,7 @@ comandos por stdin/stdout:
     img                                    devolve o quadro em PNG
 
 As superficies do Tk usam "alpha": a superficie compoe-se sobre o que a
-janela ja desenhou, por isso os cartoes e os fundos continuam a ser Tk.
+janela já desenhou, por isso os cartoes e os fundos continuam a ser Tk.
 Qualquer falha (sem PowerShell, sem GDI+, Tk sem imagens) desliga o modulo:
 `DISPOE` fica False e a interface volta ao desenho normal do Tk, sem
 mensagens de erro para o utilizador.
@@ -101,7 +101,11 @@ public static class BrsGfx
 
     static SolidBrush Cor(int rgb)
     {
-        return new SolidBrush(Color.FromArgb(255, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255));
+        // alfa embutido em AARRGGBB (usado nos halos dos icones): valores
+        // so-RGB (sem byte de alfa) continuam opacos, como sempre.
+        int a = (rgb >> 24) & 255;
+        if (a == 0) a = 255;
+        return new SolidBrush(Color.FromArgb(a, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255));
     }
 
     static float F(string t)
@@ -132,7 +136,7 @@ public static class BrsGfx
             else if (cmd == "A")
             {
                 float r = F(tk[i++]);
-                p.StartFigure();          // circulo solto: nao liga ao ponto anterior
+                p.StartFigure();          // circulo solto: não liga ao ponto anterior
                 p.AddArc(px - r, py - r, r * 2f, r * 2f, 0f, 360f);
             }
             else if (cmd == "Z") { p.CloseFigure(); px = inicioX; py = inicioY; }
@@ -282,7 +286,7 @@ while ($true)
             $d = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($p[1]))
             $fill = [BrsGfx]::CorUnsigned($p[2])
             $borda = [BrsGfx]::CorUnsigned($p[3])
-            [BrsGfx]::Forma($d, $fill, $borda, [float]$p[4], 0)
+            [BrsGfx]::Forma($d, $fill, $borda, [float]$p[4])
             "ok"
         }
         elseif ($op -eq "linha")
@@ -351,7 +355,7 @@ def iniciar(raiz):
 
     O arranque do PowerShell carrega o GDI+ em ~1,5 s, por isso decorre num fio
     de fundo: a janela abre logo e o primeiro quadro chega quando estiver
-    pronto (a interface desenha-se normalmente ate la).
+    pronto (a interface desenha-se normalmente até la).
     """
     global _raiz
     if raiz is None:
@@ -402,6 +406,29 @@ def _pedir(linha):
     return resp
 
 
+def _pedir_lote(linhas):
+    """Envia N comandos de uma vez e le N respostas.
+
+    A ida-e-volta por comando custava dezenas de ms no Windows (tubo + o
+    PowerShell a acordar a cada readline): uma foto com 40 comandos levava
+    0,3 a 1,8 s. Em lote, o custo e um unico ciclo de escrita+leitura.
+    """
+    proc = _proc
+    if proc is None or proc.poll() is not None:
+        raise OSError("motor grafico parado")
+    proc.stdin.write(("\n".join(linhas) + "\n").encode("utf-8"))
+    proc.stdin.flush()
+    resps = []
+    for _ in linhas:
+        resp = proc.stdout.readline().decode("utf-8", "replace").strip()
+        if not resp:
+            raise OSError("motor grafico sem resposta")
+        if resp.startswith("erro"):
+            raise OSError(resp)
+        resps.append(resp)
+    return resps
+
+
 def _quadro(png):
     """Data URL de um PNG (o Tk aceita isto em PhotoImage)."""
     return "data:image/png;base64," + base64.b64encode(png).decode("ascii")
@@ -414,7 +441,7 @@ def _b64(texto):
 def medir(texto, familia, px, est=0):
     """Largura em pixeis de uma frase (cache: e chamado no layout).
 
-    Devolve 0 quando o motor ainda nao esta pronto; nesse caso quem chama usa
+    Devolve 0 quando o motor ainda não esta pronto; nesse caso quem chama usa
     a medida do Tk como aproximacao.
     """
     chave = (texto, familia, px, est)
@@ -489,9 +516,14 @@ _ICONES = {
 _icones_cache = {}
 
 
-def foto_icone(nome, cor, tamanho=18):
-    """Fotograma do icone (traco suavizado) ou None se ainda nao ha motor."""
-    chave = (nome, _hex(cor), tamanho)
+def foto_icone(nome, cor, tamanho=18, halo=None, halo_larg=0.0):
+    """Fotograma do icone (traco suavizado) ou None se ainda não ha motor.
+
+    ``halo`` e uma cor AARRGGBB por baixo do traco, com o traco mais largo:
+    e o brilho dos icones ativos (o chamador anima a intensidade variando
+    o alfa e a largura).
+    """
+    chave = (nome, _hex(cor), tamanho, _hex(halo) if halo else None, halo_larg)
     guardado = _icones_cache.get(chave)
     if guardado is not None:
         return guardado
@@ -505,10 +537,16 @@ def foto_icone(nome, cor, tamanho=18):
         desenho = _ICONES.get(nome)
     if desenho is None:
         return None
-    margem = 2
+    margem = 2 + (int(halo_larg) if halo else 0)
     lado = int(tamanho) + margem * 2
-    foto = gerar_quadro([("escala", desenho, tamanho / 20.0, lado / 2.0, lado / 2.0,
-                          None, _hex(cor), largura)], lado, lado)
+    escala = tamanho / 20.0
+    itens = []
+    if halo:
+        itens.append(("escala", desenho, escala, lado / 2.0, lado / 2.0,
+                      None, _hex(halo), largura + halo_larg))
+    itens.append(("escala", desenho, escala, lado / 2.0, lado / 2.0,
+                  None, _hex(cor), largura))
+    foto = gerar_quadro(itens, lado, lado)
     if foto is not None:
         _icones_cache[chave] = foto
     return foto
@@ -533,9 +571,9 @@ def foto_texto(texto, familia, px, est, cor):
 
 
 def quadro_texto(texto, familia, px, est, rgb, desfase_y=0, margem=6):
-    """Superficie so com uma linha de texto antialiased.
+    """Superficie só com uma linha de texto antialiased.
 
-    Devolve (foto, largura, altura) com a linha de base ja alinhada ao Tk:
+    Devolve (foto, largura, altura) com a linha de base já alinhada ao Tk:
     x = 0, y = 0 e o canto superior esquerdo do glifo.
     """
     if not DISPOE:
@@ -564,31 +602,33 @@ def gerar_quadro(itens, larg, alt):
         return None
     with _lock:
         try:
-            _pedir("novo %d %d" % (int(larg), int(alt)))
+            linhas = ["novo %d %d" % (int(larg), int(alt))]
             for it in itens:
                 tipo = it[0]
                 if tipo == "txt":
                     _, texto, familia, px, est, rgb, x, y = it
-                    _pedir("txt %s %d %d %s %d %d %s" % (
+                    linhas.append("txt %s %d %d %s %d %d %s" % (
                         _b64(texto), px, est, _hex(rgb), int(x), int(y), familia))
                 elif tipo == "linha":
                     _, x1, y1, x2, y2, rgb, largura = it
-                    _pedir("linha %d %d %d %d %s %d" % (
+                    linhas.append("linha %d %d %d %d %s %d" % (
                         int(x1), int(y1), int(x2), int(y2), _hex(rgb), _larg(largura)))
                 elif tipo == "circulo":
                     _, cx, cy, r, cheio, borda, largura = it
-                    _pedir("circulo %d %d %d %s %s %d" % (
+                    linhas.append("circulo %d %d %d %s %s %d" % (
                         int(cx), int(cy), int(r), _hex(cheio), _hex(borda), _larg(largura)))
                 elif tipo == "escala":
                     _, desenho, escala, cx, cy, cheio, borda, largura = it
-                    _pedir("escala %s %.5f %d %d %s %s %d" % (
+                    linhas.append("escala %s %.5f %d %d %s %s %d" % (
                         _b64(desenho), float(escala), int(cx), int(cy),
                         _hex(cheio), _hex(borda), _larg(largura)))
                 elif tipo == "forma":
                     _, desenho, cheio, borda, largura = it
-                    _pedir("forma %s %s %s %d" % (
+                    linhas.append("forma %s %s %s %d" % (
                         _b64(desenho), _hex(cheio), _hex(borda), _larg(largura)))
-            resp = _pedir("img")
+            linhas.append("img")
+            resps = _pedir_lote(linhas)
+            resp = resps[-1]
             tamanho = int(resp.split(" ")[1])
             dados = _ler(tamanho)
         except Exception:
@@ -602,7 +642,7 @@ def gerar_quadro(itens, larg, alt):
 def _foto(png):
     """PhotoImage a partir dos bytes PNG (o Tk aceita base64 simples).
 
-    A raiz passa a ser o interprete que usa o motor; como so ha um Tk por
+    A raiz passa a ser o interprete que usa o motor; como só ha um Tk por
     processo, uma imagem criada antes de "iniciar" continua valida.
     """
     raiz = _raiz or getattr(_tk, "_default_root", None)
@@ -629,8 +669,9 @@ def _hex(cor):
     if cor is None or cor == "" or cor is False:
         return "-1"
     if isinstance(cor, int):
-        return "%06x" % (cor & 0xFFFFFF)
-    return str(cor).lstrip("#")[:6].lower()
+        return "%08x" % (cor & 0xFFFFFFFF) if cor > 0xFFFFFF else "%06x" % (cor & 0xFFFFFF)
+    s = str(cor).lstrip("#").lower()
+    return s[:8] if len(s) >= 8 else s
 
 
 def _larg(v):

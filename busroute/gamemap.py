@@ -9,6 +9,7 @@ nunca espere pela rede.
 from __future__ import annotations
 
 import os
+import pickle
 import queue
 import threading
 import time
@@ -28,6 +29,9 @@ UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like 
 MIN_ZOOM = 3
 MAX_ZOOM = 14
 CACHE_DIR = os.path.join(os.path.expanduser("~"), "AppData", "Local", "BusRouteETS2", "tiles")
+# Versao do formato do cache descodificado: mudou o parser (ex.: extent por
+# camada), sobe o numero para o cache antigo ser ignorado.
+_GEOMS_VERSAO = 6
 
 # Classes de estrada que interessam ao desenho, do mais largo ao mais estreito.
 ROAD_CLASSES = ("freeway", "divided", "local")
@@ -57,7 +61,7 @@ def _download(z, x, y):
 class TileCache:
     """Guarda tiles em memoria e em disco; busca em fio de fundo."""
 
-    def __init__(self, workers=4):
+    def __init__(self, workers=2):
         self._mem = {}
         self._pending = set()
         self._inflight = set()
@@ -77,11 +81,11 @@ class TileCache:
 
     # -- leitura ---------------------------------------------------------
     def _promover(self, z, x, y, max_bytes=600_000, deadline=None):
-        """Costura, uma vez, um tile ja em disco para a memoria.
+        """Costura, uma vez, um tile já em disco para a memoria.
 
         Era isto que faltava: os tiles vem para o disco (por vezes centenas de
-        milhares) mas ficavam a espera dos fios de fundo, que so decodificam o
-        que lhes e pedido. Assim a primeira vista de uma zona ja carregada nao
+        milhares) mas ficavam a espera dos fios de fundo, que só decodificam o
+        que lhes e pedido. Assim a primeira vista de uma zona já carregada não
         espera pela rede.
         """
         if deadline is None:
@@ -100,10 +104,10 @@ class TileCache:
         return data
 
     def peek(self, z, x, y, disco=True):
-        """Geometrias apenas se ja estiverem na memoria.
+        """Geometrias apenas se já estiverem na memoria.
 
         Decodificar um tile no fio do Tk bloqueava a interface; aqui nunca se
-        decodifica, mas a primeira vista de uma zona que ja esta em disco e
+        decodifica, mas a primeira vista de uma zona que já esta em disco e
         costurada uma unica vez, com um limite de tempo por vista, para o mapa
         aparecer completo mesmo sem rede. O resto fica para os fios de fundo.
         """
@@ -116,7 +120,7 @@ class TileCache:
         return self._promover(z, x, y)
 
     def get(self, z, x, y):
-        """Geometrias do tile, ou None se ainda nao esta pronto."""
+        """Geometrias do tile, ou None se ainda não esta pronto."""
         key = (z, x, y)
         with self._lock:
             if key in self._mem:
@@ -170,7 +174,27 @@ class TileCache:
     def _path(self, z, x, y):
         return os.path.join(CACHE_DIR, "%d" % z, "%d" % x, "%d.bin" % y)
 
+    def _path_geoms(self, z, x, y):
+        return os.path.join(CACHE_DIR, "geoms%d" % _GEOMS_VERSAO, "%d" % z,
+                            "%d" % x, "%d.pkl" % y)
+
     def _read_disk(self, z, x, y):
+        """Le o tile e devolve as geometrias descodificadas.
+
+        Guarda tambem o RESULTADO descodificado em disco (pickle): o parse de
+        protobuf em Python puro e o maior ladrão de GIL da aplicação — repetir
+        a cada leitura fazia a interface engasgar sempre que uma zona voltava
+        ao ecrã. Com o cache descodificado, a releitura e um load nativo.
+        """
+        gpath = self._path_geoms(z, x, y)
+        try:
+            with open(gpath, "rb") as fh:
+                data = pickle.load(fh)
+            with self._lock:
+                self._mem[(z, x, y)] = data
+            return data
+        except Exception:
+            pass
         path = self._path(z, x, y)
         try:
             with open(path, "rb") as fh:
@@ -181,16 +205,25 @@ class TileCache:
             data = vectortile.parse_tile(raw, z, x, y)
         except Exception:
             return None
+        try:
+            gpdir = os.path.dirname(gpath)
+            os.makedirs(gpdir, exist_ok=True)
+            tmp = gpath + ".tmp"
+            with open(tmp, "wb") as fh:
+                pickle.dump(data, fh, protocol=pickle.HIGHEST_PROTOCOL)
+            os.replace(tmp, gpath)
+        except OSError:
+            pass
         with self._lock:
             self._mem[(z, x, y)] = data
         return data
 
     def covered(self, z, boxes):
-        """Todos os tiles da lista ja estao em memoria ou no disco?
+        """Todos os tiles da lista já estão em memoria ou no disco?
 
         O mapa da terra firme precisa dos tiles inteiros antes de desenhar;
         sem esta pergunta ele esperava (1,2 s) por cada pedido, mesmo quando
-        nao havia nada guardado para essa vista.
+        não havia nada guardado para essa vista.
         """
         for x, y in boxes:
             if (z, x, y) in self._mem:
@@ -198,6 +231,20 @@ class TileCache:
             if not os.path.exists(self._path(z, x, y)):
                 return False
         return True
+
+    def _guardar_geoms(self, z, x, y, data):
+        """Guarda as geometrias descodificadas (releitura = load nativo)."""
+        if not data:
+            return
+        gpath = self._path_geoms(z, x, y)
+        try:
+            os.makedirs(os.path.dirname(gpath), exist_ok=True)
+            tmp = gpath + ".tmp"
+            with open(tmp, "wb") as fh:
+                pickle.dump(data, fh, protocol=pickle.HIGHEST_PROTOCOL)
+            os.replace(tmp, gpath)
+        except OSError:
+            pass
 
     def _size_disk(self, z, x, y):
         try:
@@ -272,6 +319,7 @@ class TileCache:
             except Exception:
                 data = []
             self._write_disk(z, x, y, raw)
+            self._guardar_geoms(z, x, y, data)
         # Resposta vazia, ou so com o traco de cobertura do servico: nao e um
         # tile que se possa desenhar. Fica dado como resolvido (nao se volta a
         # pedir nesta sessao), mas nao se guarda no disco: em disco, um ficheiro
@@ -295,7 +343,7 @@ class TileCache:
 
     @staticmethod
     def _aproveitavel(data):
-        """O tile tem algo que se possa desenhar (nao so a cobertura)?"""
+        """O tile tem algo que se possa desenhar (não só a cobertura)?"""
         for g in data or ():
             tipo = (g.get("props") or {}).get("type")
             if tipo in ("road", "ferry", "city", "mapArea") or tipo in ("train", "country"):

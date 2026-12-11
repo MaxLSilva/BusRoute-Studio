@@ -2,7 +2,7 @@
 
 O utilizador escolhe o perfil e o save do jogo; a aplicacao le o save, mostra
 as paragens que existem (e as cidades com terminal que podem ser criadas) e
-escreve a rota no save com copia de seguranca.
+escreve a rota no save com copia de segurança.
 """
 
 from __future__ import annotations
@@ -142,10 +142,10 @@ class SaveInjectionDialog(tk.Toplevel):
         if self._pasta:
             texto = "Pasta de saves: %s" % self._encurtar(self._pasta)
             if not os.path.isdir(self._pasta):
-                texto += "  (ja nao existe)"
+                texto += "  (já não existe)"
         else:
             from busroute import ets2
-            raiz = ets2.saves_root() or "nao encontrada"
+            raiz = ets2.saves_root() or "não encontrada"
             texto = "Pasta de saves (deteção automática): %s" % self._encurtar(raiz)
         try:
             self.pasta_label.configure(text=texto)
@@ -157,7 +157,7 @@ class SaveInjectionDialog(tk.Toplevel):
         """Explorador de ficheiros: a pasta com os saves do jogo."""
         from . import winutil
         escolhida = winutil.escolher_pasta(
-            self, "Escolhe a pasta onde estao os saves do ETS2", self._pasta or "")
+            self, "Escolhe a pasta onde estão os saves do ETS2", self._pasta or "")
         if not escolhida:
             return
         caminho, _ = saveinject.validar_pasta(escolhida)
@@ -167,7 +167,7 @@ class SaveInjectionDialog(tk.Toplevel):
             return
         self._pasta = saveinject.definir_pasta_manual(caminho)
         self._mostrar_pasta()
-        self._dizer("Pasta escolhida: %s. A ler os saves que estao la dentro..." % caminho)
+        self._dizer("Pasta escolhida: %s. A ler os saves que estão la dentro..." % caminho)
         self._carregar_perfis()
 
     def _pasta_auto(self):
@@ -347,7 +347,7 @@ class SaveInjectionDialog(tk.Toplevel):
         return linha
 
     def _linha_compacta(self, master, titulo, meta, comando, ativo=False):
-        """Linha de uma so altura para a lista de paragens."""
+        """Linha de uma só altura para a lista de paragens."""
         fundo = T.RAISE if ativo else T.PANEL
         linha = tk.Frame(master, bg=fundo)
         linha.pack(fill="x", pady=(0, 1))
@@ -380,12 +380,12 @@ class SaveInjectionDialog(tk.Toplevel):
                 if self._pasta:
                     self._dizer("Nenhum save (game.sii) encontrado em %s. Escolhe outra pasta."
                                 % self._pasta, "err")
-                    self.lado_estado.configure(text="Essa pasta nao tem saves do jogo.")
+                    self.lado_estado.configure(text="Essa pasta não tem saves do jogo.")
                 else:
                     self._dizer("Nenhum perfil com save encontrado. Abre o ETS2 e grava uma vez, "
                                 "ou escolhe a pasta onde estão os saves.", "err")
                     self.lado_estado.configure(
-                        text="Sem perfis: confirma que o ETS2 ja criou um save neste PC.")
+                        text="Sem perfis: confirma que o ETS2 já criou um save neste PC.")
                 return
             self.lado_estado.configure(
                 text="%s. Clica no save que queres usar."
@@ -494,7 +494,7 @@ class SaveInjectionDialog(tk.Toplevel):
         if perfil.slots:
             self._dizer("Escolhe o save de %s que queres usar." % (perfil.nome or perfil.id))
         else:
-            self._dizer("Este perfil nao tem saves.", "err")
+            self._dizer("Este perfil não tem saves.", "err")
 
     def _desenhar_slots(self):
         for filho in self.lista_slots.inner.winfo_children():
@@ -502,7 +502,7 @@ class SaveInjectionDialog(tk.Toplevel):
         if not self.perfil:
             return
         if not self.perfil.slots:
-            tk.Label(self.lista_slots.inner, text="Este perfil nao tem saves",
+            tk.Label(self.lista_slots.inner, text="Este perfil não tem saves",
                      bg=T.PANEL, fg=T.DIM, font=T.font(8)).pack(pady=10)
             return
         for slot in self.perfil.slots:
@@ -542,7 +542,7 @@ class SaveInjectionDialog(tk.Toplevel):
                     self._save_falhou)
 
     def _save_falhou(self, exc):
-        """Save que nao se deixa ler (tipicamente binario): explica e marca o slot."""
+        """Save que não se deixa ler (tipicamente binario): explica e marca o slot."""
         from busroute import ets2
         if isinstance(exc, ets2.SaveBinario):
             if self.slot is not None:
@@ -594,7 +594,7 @@ class SaveInjectionDialog(tk.Toplevel):
         return " ".join(parte[:1].upper() + parte[1:] for parte in texto.split())
 
     def _autocompletar(self):
-        """Aproveita a rota ja gerada no planeador quando as cidades coincidem."""
+        """Aproveita a rota já gerada no planeador quando as cidades coincidem."""
         if not self.sugestao or self.rota:
             return
         disponiveis = {sii.nome_curto(nome) for nome in self.existentes}
@@ -801,7 +801,7 @@ class SaveInjectionDialog(tk.Toplevel):
             if seq != self._sync_seq or not self.winfo_exists():
                 return
             if isinstance(achado, Exception):
-                self._dizer("Rota implantada em %s com o jogo aberto, mas nao "
+                self._dizer("Rota implantada em %s com o jogo aberto, mas não "
                             "foi possivel esperar pelo save do jogo: %s" % (rotulo, achado),
                             "err")
                 return
@@ -834,7 +834,7 @@ class SaveInjectionDialog(tk.Toplevel):
 
         self._async(tarefa, lambda nova: self._sync_pronta(nova, escrita),
                     lambda exc: self._dizer("Rota implantada, mas o save novo do "
-                                             "jogo nao recebeu a rota: %s" % exc, "err"))
+                                             "jogo não recebeu a rota: %s" % exc, "err"))
 
     def _sync_pronta(self, escrita, original):
         self._dizer("%s. Sincronizado: o save novo do jogo tambem ficou com a "
@@ -849,7 +849,7 @@ class SaveInjectionDialog(tk.Toplevel):
             return
         escrita = self._sincronizado
         if escrita is None:
-            self._dizer("Ainda nao implantei nenhuma rota desde que abri a "
+            self._dizer("Ainda não implantei nenhuma rota desde que abri a "
                         "janela. Gera e implanta primeiro.", "err")
             return
         pasta = self._pasta_pesquisa()
@@ -880,7 +880,7 @@ class SaveInjectionDialog(tk.Toplevel):
                     achou, falhou)
 
     def _avisar_jogo_aberto(self):
-        """Com o ETS2 aberto, a alteracao so vale depois de gravar no jogo."""
+        """Com o ETS2 aberto, a alteracao só vale depois de gravar no jogo."""
         if saveinject.jogo_aberto():
             self._dizer("O ETS2 esta aberto: grava no jogo (Esc, Guardar) para "
                         "que a alteracao fique no save do jogo.", "ok")
@@ -900,7 +900,7 @@ class SaveInjectionDialog(tk.Toplevel):
             pass
 
     def _saves_texto(self):
-        """Muda o ETS2 para gravar em texto: os binarios nao sao editaveis."""
+        """Muda o ETS2 para gravar em texto: os binarios não são editaveis."""
         if saveinject.jogo_aberto():
             self._dizer("Fecha o ETS2 primeiro: o jogo reescreve o config.cfg "
                         "quando sai.", "err")
@@ -996,12 +996,12 @@ class SaveInjectionDialog(tk.Toplevel):
                         "Save escrito, mas não foi possível relê-lo: %s" % exc, "err"))
 
     def _restaurar_copia(self):
-        """Repoe o save a partir de uma copia de seguranca."""
+        """Repõe o save a partir de uma copia de segurança."""
         if self._ocupado or self.slot is None:
             return
         lista = saveinject.copias(self.slot.caminho)
         if not lista:
-            self._dizer("Este save ainda nao tem copias de seguranca.", "err")
+            self._dizer("Este save ainda não tem cópias de segurança.", "err")
             return
         prefixo = saveinject._prefixo(self.slot.caminho)
         opcoes = []
@@ -1011,7 +1011,7 @@ class SaveInjectionDialog(tk.Toplevel):
             opcoes.append({"key": caminho, "name": quando,
                            "sub": "%d KB" % (os.path.getsize(caminho) // 1024)})
         ChoiceDialog(self, "Restaurar copia do save", opcoes,
-                     subtitle="Repoe o ficheiro tal como estava antes de uma escrita.",
+                     subtitle="Repõe o ficheiro tal como estava antes de uma escrita.",
                      on_pick=self._repuser)
 
     def _repuser(self, copia):
@@ -1019,7 +1019,7 @@ class SaveInjectionDialog(tk.Toplevel):
             return
         self._ocupado = True
         self.btn_copias.set_enabled(False)
-        self._dizer("A restaurar a copia de seguranca…")
+        self._dizer("A restaurar a copia de segurança…")
         caminho = self.slot.caminho
 
         def pronto(tamanho):

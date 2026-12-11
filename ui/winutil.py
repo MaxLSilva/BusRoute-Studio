@@ -102,7 +102,7 @@ class _Ponteiro(ctypes.c_void_p):
 
 
 def _metodo(ponteiro, indice, tipos, argumentos):
-    """Chama o metodo ``indice`` da vtable COM (0..2 sao IUnknown)."""
+    """Chama o metodo ``indice`` da vtable COM (0..2 são IUnknown)."""
     tabela = ctypes.cast(ponteiro, ctypes.POINTER(ctypes.c_void_p)).contents.value
     enderecos = ctypes.cast(tabela, ctypes.POINTER(ctypes.c_void_p))
     funcao = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *tipos)(enderecos[indice])
@@ -146,7 +146,7 @@ def _criar_objeto(ole32, clsid, iid, saida):
 
 
 def _escolher_pasta_com(janela, titulo, inicial=""):
-    """IFileOpenDialog em modo FOS_PICKFOLDERS (bloqueia ate o OK/Cancelar)."""
+    """IFileOpenDialog em modo FOS_PICKFOLDERS (bloqueia até o OK/Cancelar)."""
     ole32 = ctypes.windll.ole32
     ole32.CoInitialize(None)
     dialog = _Ponteiro()

@@ -85,7 +85,7 @@ def _event_kind(name, kind):
 
 
 def fetch_live(server="europe1"):
-    """Devolve jogadores e incidentes ja convertidos para lon/lat."""
+    """Devolve jogadores e incidentes já convertidos para lon/lat."""
     query = "" if server == "europe1" else "?server=" + server
     raw = _get("/api/live" + query, timeout=6.0)
     players = []
@@ -132,7 +132,7 @@ def fetch_live(server="europe1"):
 
 # ------------------------------------------------------------------ poller
 class Feed:
-    """Busca o mapa ao vivo numa thread propria; a interface so le snapshots."""
+    """Busca o mapa ao vivo numa thread propria; a interface só le snapshots."""
 
     def __init__(self, interval=1.3, servers_every=12.0):
         self.interval = interval

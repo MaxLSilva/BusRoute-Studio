@@ -12,6 +12,11 @@ media sobe um pouco enquanto enche; o limite tem folga para maquinas mais
 carregadas sem deixar passar um bloqueio de meio segundo, que era o problema
 original (a abrir o seletor, ~1 s de event loop parado).
 """
+
+# Sem rede nos testes: o guard desliga o TileCache do HaulMP na AppWindow.
+import os as _os
+_os.environ.setdefault("BRS_SEM_REDE", "1")
+
 import os
 import tempfile
 import time
@@ -75,24 +80,24 @@ class Fluidez(unittest.TestCase):
             time.sleep(0.01)
 
     def setUp(self):
-        original = self.app._generate
+        mudancas = {}
+        for nome, substituto in (("_generate", lambda silent=False: None),
+                                 ("_self_setup_telemetry", lambda: None)):
+            original = getattr(self.app, nome)
+            mudancas[nome] = original
+            setattr(self.app, nome, substituto)
+        self.addCleanup(lambda: [setattr(self.app, k, v) for k, v in mudancas.items()])
 
-        def falso(silent=False):
-            return None
-
-        self.app._generate = falso
-        self.addCleanup(setattr, self.app, '_generate', original)
-
-    def test_prebuild_constroi_as_seis_vistas(self):
+    def test_prebuild_constroi_as_cinco_vistas(self):
         fim = time.time() + 14.0
-        while time.time() < fim and len(self.app.views) < 6:
+        while time.time() < fim and len(self.app.views) < 5:
             self._pump(0.25)
-        self.assertEqual(len(self.app.views), 6, "pre-build das vistas nao terminou")
+        self.assertEqual(len(self.app.views), 5, "pre-build das vistas nao terminou")
 
     def test_percorre_as_vistas_sem_bloqueios(self):
         """Cenario completo dentro de um mainloop real, medindo o event loop."""
         fim = time.time() + 14.0
-        while time.time() < fim and (self.app.route is None or len(self.app.views) < 6):
+        while time.time() < fim and (self.app.route is None or len(self.app.views) < 5):
             self._pump(0.25)
         root = self.root
         app = self.app
@@ -105,13 +110,13 @@ class Fluidez(unittest.TestCase):
             agora = time.perf_counter()
             batidas.append(((agora - estado["t"]) * 1000.0, estado["passo"]))
             estado["t"] = agora
-            root.after(16, pulso)
+            estado["id"] = root.after(16, pulso)
 
-        root.after(16, pulso)
+        estado["id"] = root.after(16, pulso)
 
         passos = []
         for _ in range(2):
-            for vista in ("plan", "cargas", "haulmp", "live", "conquistas", "fleet"):
+            for vista in ("plan", "cargas", "live", "conquistas", "fleet"):
                 passos.append(("vista", vista))
         passos.append(("vista", "plan"))
         for estilo in ("cenica", "economica", "rapida"):
@@ -146,6 +151,10 @@ class Fluidez(unittest.TestCase):
 
         def terminar():
             estado["ativa"] = False
+            try:
+                root.after_cancel(estado.get("id"))   # nao deixar o batimento pendente
+            except Exception:
+                pass
             root.quit()            # sai do mainloop; a raiz continua viva
 
         root.after(60, passo)

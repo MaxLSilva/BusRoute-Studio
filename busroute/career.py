@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """Trilhos: progresso guardado entre sessoes (carreira do jogador na app).
 
-So stdlib. O ficheiro vive em %LOCALAPPDATA%\\BusRouteStudio\\career.json e
-guarda o que a app ja viu - nao inventa progresso do jogo.
+Só stdlib. O ficheiro vive em %LOCALAPPDATA%\\BusRouteStudio\\career.json e
+guarda o que a app já viu - não inventa progresso do jogo.
 """
 from __future__ import annotations
 
@@ -122,7 +122,7 @@ class Career:
         self.save()
 
     def company_reward(self, shipper, base_revenue):
-        """Bonus de receita por companhias ja entregues (nao conta a propria)."""
+        """Bonus de receita por companhias já entregues (não conta a propria)."""
         if not shipper:
             return 0.0
         known = len([c for c in self.data.get("companies", []) if c != shipper])
@@ -130,7 +130,7 @@ class Career:
 
 
 def company_reward(career, shipper, base_revenue):
-    """Bonus de receita por companhias ja entregues (nao repete a primeira)."""
+    """Bonus de receita por companhias já entregues (não repete a primeira)."""
     if not career or not shipper:
         return 0.0
     known = len([c for c in career.data.get("companies", []) if c != shipper])

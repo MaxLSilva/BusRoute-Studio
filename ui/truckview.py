@@ -1117,7 +1117,7 @@ class TruckView(tk.Frame):
                 meta = ACH.BY_KEY.get(hit["key"])
                 L.append("  - %s: %s" % (meta["n"] if meta else hit["key"], hit["reason"]))
         L.append("")
-        L.append("Valores de custo e prazo sao estimativas do gerador; o jogo nao cobra")
+        L.append("Valores de custo e prazo são estimativas do gerador; o jogo não cobra")
         L.append("portagens nem valida as horas de descanso.")
         return "\n".join(L) + "\n"
 

@@ -4,7 +4,7 @@ Responsabilidades deste modulo:
 
 - descobrir perfis e slots de save do jogo;
 - ler o save (texto simples ou cifrado ``ScsC``);
-- escrever a rota com copia de seguranca, escrita atomica e validacao final;
+- escrever a rota com copia de segurança, escrita atomica e validacao final;
 - guardar o registo das ofertas criadas para as poder substituir depois.
 """
 
@@ -112,7 +112,7 @@ def _pasta_save(perfil_pasta):
 
 
 def _ler_resumos():
-    """Duracao ja conhecida de cada save (ficheiro de cache)."""
+    """Duracao já conhecida de cada save (ficheiro de cache)."""
     try:
         with open(RESUMOS, "r", encoding="utf-8") as ficheiro:
             dados = json.load(ficheiro)
@@ -133,7 +133,7 @@ def _guardar_resumos(dados):
 
 
 def _resumo_valido(caminho, item):
-    """O cache so serve se o ficheiro nao mudou desde a ultima leitura."""
+    """O cache só serve se o ficheiro não mudou desde a ultima leitura."""
     try:
         estado = os.stat(caminho)
     except OSError:
@@ -150,10 +150,10 @@ def _ler_resumo(caminho):
 
 
 def resumos(caminhos, progresso=None, cancelar=None):
-    """Duracao de jogo dos saves indicados, sem repetir leituras ja feitas.
+    """Duracao de jogo dos saves indicados, sem repetir leituras já feitas.
 
     Devolve ``{caminho absoluto: {"tempo": int, "lido": True}}``. O resultado
-    fica em cache: abrir a janela outra vez nao volta a desencriptar 1,7 MB
+    fica em cache: abrir a janela outra vez não volta a desencriptar 1,7 MB
     por save. ``progresso(feitos, total)`` e chamado a cada save lido.
     """
     cache = _ler_resumos()
@@ -226,7 +226,7 @@ def _ordenar_slots(lista):
 def _slots(perfil_pasta):
     """Slots existentes do perfil, do mais recente para o mais antigo.
 
-    So olha para o disco (nome, data, tamanho) e aproveita a cache das
+    Só olha para o disco (nome, data, tamanho) e aproveita a cache das
     duracoes: ler cada save levava segundos e a janela ficava vazia.
     """
     raiz = _pasta_save(perfil_pasta)
@@ -288,7 +288,7 @@ _PASTAS_IGNORADAS = {"backups_busroute", "cache", "mod", "music",
 
 
 def _achar_saves(pasta, profundidade=6):
-    """Todos os game.sii ate ``profundidade`` niveis abaixo de ``pasta``."""
+    """Todos os game.sii até ``profundidade`` niveis abaixo de ``pasta``."""
     base = os.path.abspath(pasta)
     achados = []
     for raiz, pastas, ficheiros in os.walk(base):
@@ -373,9 +373,9 @@ def _perfis_automaticos():
 def validar_pasta(pasta):
     """Confirma que a pasta escolhida tem saves e devolve (pasta, quantos).
 
-    Procura o game.sii aqui e ate quatro pastas abaixo (a pasta do perfil, a
+    Procura o game.sii aqui e até quatro pastas abaixo (a pasta do perfil, a
     pasta ``save``, ``profiles`` ou a pasta de dados da Steam servem todas).
-    Devolve ``("", 0)`` quando nao ha nenhum save.
+    Devolve ``("", 0)`` quando não ha nenhum save.
     """
     if not pasta or not os.path.isdir(pasta):
         return "", 0
@@ -450,7 +450,7 @@ def marcas(pasta):
 def _mais_recente(pasta, desde, antes=None):
     """Save gravado depois de ``desde`` (ou diferente de ``antes``).
 
-    ``antes`` sao as :func:`marcas` tiradas antes da implantacao: um save com
+    ``antes`` são as :func:`marcas` tiradas antes da implantacao: um save com
     outra data ou tamanho foi gravado pelo jogo durante a sincronia.
     """
     if antes is not None:
@@ -475,11 +475,11 @@ def sincronizar(pasta, depois_de=None, instantaneo=False, parar=None,
     ``antes``/:func:`marcas` e ``depois_de`` (epoch) marcam a implantacao: um
     save com outras marcas e gravado depois dessa altura e a sincronia. Sem
     essas pistas devolve o save mais recente. Com ``instantaneo`` devolve logo;
-    senao espera ate ``ESPERA_SAVE`` segundos. ``parar()`` interrompe a espera
+    senao espera até ``ESPERA_SAVE`` segundos. ``parar()`` interrompe a espera
     e ``progresso(segundos)`` informa quanto falta.
     """
     if not os.path.isdir(pasta):
-        raise ErroDeEscrita("A pasta de saves nao existe: %s" % pasta)
+        raise ErroDeEscrita("A pasta de saves não existe: %s" % pasta)
     desde = float(depois_de) if depois_de is not None else 0.0
     limite = time.time() + (0 if instantaneo else ESPERA_SAVE)
     while True:
@@ -526,14 +526,14 @@ def rotas_implantadas(caminho):
 
 
 def _prefixo(caminho):
-    """Prefixo das copias de um save (cada slot tem as suas)."""
+    """Prefixo das cópias de um save (cada slot tem as suas)."""
     chave = os.path.basename(os.path.dirname(caminho)) or "save"
     seguro = "".join(c if c.isalnum() or c in "-_" else "_" for c in chave)
     return "game_%s_" % seguro
 
 
 def _copiar(caminho):
-    """Copia o save para a pasta de seguranca e devolve o caminho da copia."""
+    """Copia o save para a pasta de segurança e devolve o caminho da copia."""
     pasta = os.path.join(os.path.dirname(os.path.dirname(caminho)), COPIAS)
     os.makedirs(pasta, exist_ok=True)
     agora = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
@@ -577,12 +577,12 @@ def implantar(caminho, rota, horas=24, paragens_novas=None, distancia=None, minu
     """Escreve a rota no save indicado (com copia e validacao).
 
     Devolve :class:`ResultadoEscrita`. Em caso de erro nada fica alterado:
-    o save original e reposto a partir da copia de seguranca. ``com_jogo``
+    o save original e reposto a partir da copia de segurança. ``com_jogo``
     permite escrever com o ETS2 aberto (o chamador sincroniza depois);
     ``pasta_sync`` fica em ``novo_save`` quando o jogo gravar por cima.
     """
     if not os.path.isfile(caminho):
-        raise ErroDeEscrita("Save nao encontrado: %s" % caminho)
+        raise ErroDeEscrita("Save não encontrado: %s" % caminho)
     if not com_jogo and jogo_aberto():
         raise ErroDeEscrita(
             "Feche o ETS2 antes de implantar a rota: o jogo substitui o save "
@@ -659,7 +659,7 @@ def _validar(original, resultado, anteriores):
     """Confere o texto gerado antes de tocar no save."""
     novo = sii.SaveSii(resultado.texto)
     if len(novo.unidades) <= len(sii.SaveSii(original).unidades) - len(anteriores):
-        raise ErroDeEscrita("A rota nao acrescentou nenhuma unidade ao save.")
+        raise ErroDeEscrita("A rota não acrescentou nenhuma unidade ao save.")
     nomes = {unidade.nome for unidade in novo.unidades}
     if len(nomes) != len(novo.unidades):
         raise ErroDeEscrita("O save gerado tem nomes de unidade repetidos.")
@@ -669,7 +669,7 @@ def _validar(original, resultado, anteriores):
     if origem is None:
         raise ErroDeEscrita("A paragem de origem desapareceu do save.")
     if resultado.oferta not in "".join(origem.corpo):
-        raise ErroDeEscrita("A paragem de origem nao referencia a oferta criada.")
+        raise ErroDeEscrita("A paragem de origem não referencia a oferta criada.")
     if novo.tempo_jogo() != sii.SaveSii(original).tempo_jogo():
         raise ErroDeEscrita("O relogio do jogo foi alterado durante a implantacao.")
 
@@ -678,13 +678,13 @@ def _conferir(caminho, resultado):
     """Rele o ficheiro do disco e confirma que a rota esta la."""
     texto = ets2._read_sii(caminho)
     if resultado.oferta not in texto or resultado.evento not in texto:
-        raise ErroDeEscrita("O ficheiro escrito nao contem a rota.")
+        raise ErroDeEscrita("O ficheiro escrito não contem a rota.")
     if len(texto) != len(resultado.texto):
         raise ErroDeEscrita("O ficheiro escrito tem um tamanho inesperado.")
 
 
 def copias(caminho):
-    """Copias de seguranca existentes para o save indicado."""
+    """Copias de segurança existentes para o save indicado."""
     pasta = os.path.join(os.path.dirname(os.path.dirname(caminho)), COPIAS)
     if not os.path.isdir(pasta):
         return []
@@ -700,18 +700,18 @@ def copias(caminho):
 
 
 def restaurar(caminho, copia, com_jogo=False):
-    """Repoe um save a partir de uma copia de seguranca.
+    """Repõe um save a partir de uma copia de segurança.
 
     ``com_jogo`` aceita escrever com o ETS2 aberto (o chamador avisa e
     sincroniza depois); sem ele a escrita e recusada.
     """
     if not os.path.isfile(copia):
-        raise ErroDeEscrita("Copia de seguranca nao encontrada.")
+        raise ErroDeEscrita("Copia de segurança não encontrada.")
     if not com_jogo and jogo_aberto():
         raise ErroDeEscrita("Feche o ETS2 antes de restaurar o save.")
     dados = open(copia, "rb").read()
     if len(dados) < 100:
-        raise ErroDeEscrita("A copia de seguranca parece incompleta.")
+        raise ErroDeEscrita("A copia de segurança parece incompleta.")
     temporario = caminho + ".busroute.tmp"
     with open(temporario, "wb") as ficheiro:
         ficheiro.write(dados)

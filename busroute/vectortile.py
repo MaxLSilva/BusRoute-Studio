@@ -3,7 +3,7 @@
 
 O mapa ao vivo do HaulMP serve as estradas em /tiles/{z}/{x}/{y}.pbf, exactamente
 o mesmo formato que a app vai desenhar: estradas reais, portagens, ferries e
-areas. As coordenadas vem em extensao (inteiros de 0 a 8192) e sao convertidas
+areas. As coordenadas vem em extensao (inteiros de 0 a 8192) e são convertidas
 para lon/lat com a projecao Web Mercator.
 """
 from __future__ import annotations
@@ -80,7 +80,7 @@ def lonlat_to_tile(lon, lat, z):
 def parse_tile(data, z, x, y):
     """Devolve uma lista de geometrias: dict(layer, kind, props, rings).
 
-    kind: 'line' (1), 'poly' (3) ou 'point' (2). As coordenadas sao lon/lat.
+    kind: 'line' (1), 'poly' (3) ou 'point' (2). As coordenadas são lon/lat.
     O servico entrega um protobuf 'Tile' com camadas; cada camada traz o nome,
     as chaves/valores das propriedades e, por feature, uma mensagem com as
     etiquetas, o tipo e a geometria codificada.
@@ -146,7 +146,7 @@ def _layer_fields(buf):
     """Camada: nome (1), features (2), chaves (3), valores (4) e extent (5).
 
     Cada feature e uma mensagem com as etiquetas (2), o tipo (3) e a
-    geometria (4). As etiquetas sao pares (indice de chave, indice de valor).
+    geometria (4). As etiquetas são pares (indice de chave, indice de valor).
     O extent declarado pela camada importa: o servico do HaulMP usa 4096 e
     um parser que assuma outro valor comprime todo o conteudo para o canto
     do tile (foi o que partia a malha entre tiles e tirava a rota das vias).

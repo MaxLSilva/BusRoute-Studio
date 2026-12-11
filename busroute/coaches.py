@@ -273,7 +273,7 @@ def _eventos(save):
     """Le a fila de eventos da economia: (unidade, [(tempo, link, param, nome)])."""
     fila = save.primeira("economy_event_queue")
     if fila is None:
-        raise ErroDeRota("O save nao tem a fila de eventos da economia.")
+        raise ErroDeRota("O save não tem a fila de eventos da economia.")
     _escalares, listas = save.campos(fila)
     eventos = []
     for referencia in listas.get("data", []):
@@ -291,7 +291,7 @@ def _eventos(save):
 
 
 def bus_name_existente(save):
-    """Modelo de autocarro usado nas linhas existentes ("" se nao houver)."""
+    """Modelo de autocarro usado nas linhas existentes ("" se não houver)."""
     for unidade in save.unidades_de("line_offer_data"):
         escalares, _listas = save.campos(unidade)
         nome = sii.sem_aspas(escalares.get("bus_name", ""))
@@ -302,7 +302,7 @@ def bus_name_existente(save):
 def remover_rotas(save, ids=(), paragens=()):
     """Remove ofertas (e eventos) do BusRoute Studio; devolve (texto, removidas).
 
-    ``ids`` sao os nomes das ofertas gravados na ultima implantacao e
+    ``ids`` são os nomes das ofertas gravados na ultima implantacao e
     ``paragens`` as paragens que essa implantacao criou no save.
     """
     alvos = {str(nome) for nome in ids or () if nome}
@@ -374,7 +374,7 @@ def _adicionar_a_economia(save, novas, fim, remover=()):
     """Acrescenta (e tira) paragens na lista ``economy.bus_stops``."""
     economia = save.primeira("economy")
     if economia is None:
-        raise ErroDeRota("O save nao tem a unidade economy.")
+        raise ErroDeRota("O save não tem a unidade economy.")
     _escalares, listas = save.campos(economia)
     atuais = [referencia.strip() for referencia in listas.get("bus_stops", [])]
     for nome in novas:
@@ -422,7 +422,7 @@ def implantar_rota(
 ):
     """Escreve a rota no save e devolve :class:`ResultadoImplantacao`.
 
-    - ``paragens_novas``: paragens que ainda nao existem no save mas que o
+    - ``paragens_novas``: paragens que ainda não existem no save mas que o
       utilizador autorizou criar (``bus_stop.<nome>`` + ``economy.bus_stops``).
     - ``bus_name``: modelo de autocarro (vazio = deixar o jogo decidir).
     - ``remover``: ofertas da implantacao anterior (na mesma paragem).
@@ -445,7 +445,7 @@ def implantar_rota(
     for paragem in plano.paragens:
         if "%s.%s" % (NOME_CLASSE, paragem) not in existentes and paragem not in novas:
             raise ErroDeRota(
-                'A paragem "%s" ainda nao existe no save. Autorize a criacao de '
+                'A paragem "%s" ainda não existe no save. Autorize a criacao de '
                 "paragens novas para a adicionar." % paragem
             )
     ids = _Ids(base)
@@ -479,7 +479,7 @@ def implantar_rota(
     texto = base.aplicar(substituicoes)
     corpo = texto.rstrip()
     if not corpo.endswith("}"):
-        raise ErroDeRota("O save nao tem o fecho do bloco SiiNunit.")
+        raise ErroDeRota("O save não tem o fecho do bloco SiiNunit.")
     blocos = blocos_novos + [
         _bloco(
             "line_offer_data",

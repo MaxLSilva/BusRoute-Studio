@@ -47,12 +47,22 @@ class AchievementCard(tk.Canvas):
         self.on_hover = on_hover
         self.hover = False
         self._plan_hot = False
-        self.bind("<Configure>", lambda e: self.redraw())
+        self._tamanho = (0, 0)
+        # So redesenha quando o tamanho muda de facto. Sem esta guarda, cada
+        # ajuste da grelha redesenhava todos os cartoes e bloqueava a lista.
+        self.bind("<Configure>", self._on_configure)
         self.bind("<Enter>", self._enter)
         self.bind("<Leave>", self._leave)
         self.bind("<Motion>", self._motion)
         self.bind("<Button-1>", self._click)
         self.configure(cursor="hand2")
+
+    def _on_configure(self, e):
+        tamanho = (e.width, e.height)
+        if tamanho == self._tamanho:
+            return
+        self._tamanho = tamanho
+        self.redraw()
 
     def _enter(self, _e):
         self.hover = True
@@ -166,8 +176,13 @@ class AchievementsView(tk.Frame):
         self.filter = "todas"
         self.group = "todos"
         self.cards = []
+        self._rows_shown = []
+        self._cards_pendentes = set()
+        self._cards_after = None
         self._cols = 0
         self._laying = False
+        self._layout_after = None
+        self._layout_gen = 0
         self._last_width = 0
         self._band = None
         self.grid_columnconfigure(0, weight=1)
@@ -238,13 +253,19 @@ class AchievementsView(tk.Frame):
         self.canvas.bind("<Configure>", self._on_canvas)
         self.canvas.bind("<Enter>", lambda e: self.canvas.bind_all("<MouseWheel>", self._wheel))
         self.canvas.bind("<Leave>", lambda e: self.canvas.unbind_all("<MouseWheel>"))
-        self.empty = tk.Label(self.canvas, text="", bg=T.PANEL, fg=T.DIM, font=T.font(9))
+        self.empty = tk.Label(self.canvas, text="A ler as conquistas da Steam e do save…",
+                              bg=T.PANEL, fg=T.DIM, font=T.font(9))
+        self.empty.place(relx=0.5, rely=0.3, anchor="center")
 
     def _on_inner(self, _e=None):
-        self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+        # A area rolavel e calculada a partir do numero de linhas, nao do
+        # bbox: os cartoes fora da vista ja nao existem como widgets.
+        self._settle()
 
     def _on_yview(self, first, last):
         self._paint_sb(float(first), float(last))
+        if self._laying:
+            return
         # ao rolar, aparecem cartoes novos: calma, so o que ficou a vista.
         # Se a banda visivel nao mudou (so a scrollregion assentou), nao vale
         # a pena mexer na grelha outra vez.
@@ -279,7 +300,7 @@ class AchievementsView(tk.Frame):
             pass
 
     def _sb_arrastar(self, evento):
-        """Clicar/arrastar na barra move a lista (o Tk nao faz isto sozinho)."""
+        """Clicar/arrastar na barra move a lista (o Tk não faz isto sozinho)."""
         try:
             altura = max(1, self.sb.winfo_height())
             first, last = self.canvas.yview()
@@ -292,7 +313,7 @@ class AchievementsView(tk.Frame):
     def _card_band(self, margin):
         """Intervalo de cartoes que vale a pena desenhar (vista + margem).
 
-        A conta e feita em pixeis (canvasy), nao em fracoes do yview: misturar
+        A conta e feita em pixeis (canvasy), não em fracoes do yview: misturar
         as duas coisas dava bandas erradas e, ao esconder/mostrar cartoes, a
         scrollregion mudava de tamanho e o yview disparava outra vez — um ciclo
         que passava dos 300 redraws por segundo e bloqueava a janela.
@@ -301,12 +322,12 @@ class AchievementsView(tk.Frame):
         try:
             top = max(0.0, self.canvas.canvasy(0))
         except tk.TclError:
-            return 0, len(self.cards)
+            return 0, len(getattr(self, "_rows_shown", ()))
         bottom = top + max(1, self.canvas.winfo_height())
         cols = max(1, self._cols)
         first = max(0, int(top // total) - margin[0])
         last = int(bottom // total) + 1 + margin[1]
-        return first * cols, min(len(self.cards), last * cols)
+        return first * cols, min(len(self._rows_shown), last * cols)
 
     def _forget_far_cards(self):
         """Cartoes bem fora da vista: saem da grelha (ficam em cache, sem desenhar)."""
@@ -321,17 +342,70 @@ class AchievementsView(tk.Frame):
         last = int(bottom // total) + 6
         need = len(getattr(self, "_rows_shown", ()))
         for i, card in enumerate(self.cards[:need]):
+            if card is None:
+                continue
             row = i // cols
             if (row < first or row > last) and card.winfo_manager():
                 card.grid_remove()
             elif first <= row <= last and not card.winfo_manager():
                 card.grid()
+                card.redraw()
+
+    def _card_para(self, idx):
+        """Cria o cartao so quando ele chega perto da vista.
+
+        Criar os 114 cartoes de uma vez custava ~240 ms; com criacao a pedido
+        existem apenas os que estao a vista (e os que ja passaram por ela).
+        """
+        while len(self.cards) <= idx:
+            self.cards.append(None)
+        card = self.cards[idx]
+        if card is None:
+            card = AchievementCard(self.inner, {"done": True, "ratio": 1, "max": 1, "current": 1,
+                                                "name": "", "dlc_labels": [], "source": "",
+                                                "unlocked_at": 0, "plan_kind": "nenhum"},
+                                   self.on_plan, self.on_select)
+            self.cards[idx] = card
+        rows = self._rows_shown
+        if idx < len(rows):
+            card.row = rows[idx]
+        return card
 
     def _ensure_near_cards(self):
+        pendentes = getattr(self, "_cards_pendentes", None)
+        if pendentes is None:
+            pendentes = set()
+            self._cards_pendentes = pendentes
         for idx in range(*self._card_band((0, 2))):
             card = self.cards[idx] if idx < len(self.cards) else None
-            if card is not None and card.winfo_manager():
-                card.redraw()
+            if card is None or not card.winfo_manager():
+                pendentes.add(idx)
+        self._bombear_cards()
+
+    def _bombear_cards(self):
+        """Monta os cartoes em grupos de 3: a geometria do Tk respira entre eles."""
+        self._cards_after = None
+        pendentes = getattr(self, "_cards_pendentes", None)
+        if not pendentes:
+            return
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        cols = max(1, self._cols)
+        for idx in sorted(pendentes)[:3]:
+            pendentes.discard(idx)
+            card = self._card_para(idx)
+            if not card.winfo_manager():
+                card.grid(row=idx // cols, column=idx % cols, sticky="ew",
+                          padx=(10, 4), pady=GAP // 2)
+            card.redraw()
+        if pendentes:
+            try:
+                self._cards_after = self.after(4, self._bombear_cards)
+            except tk.TclError:
+                self._cards_after = None
 
     def _on_canvas(self, e):
         self.canvas.itemconfigure(self.win, width=e.width)
@@ -343,16 +417,15 @@ class AchievementsView(tk.Frame):
             return
         self._cols = cols
         self._last_width = e.width
-        if not self._laying:
-            self._layout()
+        self._layout(reiniciar=True)
 
     def _wheel(self, e):
-        box = self.canvas.bbox("all")
-        if box and box[3] > self.canvas.winfo_height():
+        first, last = self.canvas.yview()
+        if last - first < 0.999:
             self.canvas.yview_scroll(int(-e.delta / 120), "units")
 
     def set_snapshot(self, snapshot, relayout=True):
-        """Actualiza os dados; relayout=False quando a lista ja foi montada."""
+        """Actualiza os dados; relayout=False quando a lista já foi montada."""
         self.snapshot = snapshot
         summ = snapshot.summary()
         pct = summ["done"] / max(1, summ["total"])
@@ -383,23 +456,25 @@ class AchievementsView(tk.Frame):
         self.stat_cells["part"].configure(text=str(summ["partial"]), fg=T.AMBER)
         self._build_group_chips()
         if relayout:
-            self._layout()
+            self._layout(reiniciar=True)
         else:
             self._refresh_cards()
 
     def _refresh_cards(self):
-        """Recoloca so os cartoes cujos dados mudaram (sem medir a grelha toda)."""
+        """Recoloca só os cartoes cujos dados mudaram (sem medir a grelha toda)."""
         rows = self._visible()
-        cols = max(1, self._cols)
         for i, card in enumerate(self.cards):
+            if card is None:
+                continue
             if i < len(rows):
                 if card.row != rows[i]:
                     card.row = rows[i]
                     card._sig = None
-                    card.redraw()
+                    if card.winfo_manager():
+                        card.redraw()
             elif card.winfo_manager():
                 card.grid_forget()
-        self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+        self._settle()
 
     def _draw_ring(self, pct):
         c = self.ring
@@ -430,12 +505,12 @@ class AchievementsView(tk.Frame):
 
     def _on_filter(self, key):
         self.filter = key
-        self._layout()
+        self._layout(reiniciar=True)
 
     def _on_group(self, key):
         self.group = key
         self._build_group_chips()
-        self._layout()
+        self._layout(reiniciar=True)
 
     def _refresh(self):
         if self.on_refresh:
@@ -456,52 +531,85 @@ class AchievementsView(tk.Frame):
                                            if r["group"] in A.GROUP_ORDER else 99))
         return rows
 
-    def _layout(self):
-        if self.snapshot is None or self._laying:
+    def _layout(self, reiniciar=False):
+        """Monta so os cartoes que estao a vista.
+
+        Antes eram 114 cartoes (cada um com canvas e varios itens) criados e
+        desenhados de uma vez: ~240 ms de interface parada. Agora a grelha
+        tem a altura toda, mas os widgets nascem quando chegam perto da vista.
+        """
+        if self.snapshot is None:
             return
-        self._laying = True
-        try:
-            rows = self._visible()
-            self._rows_shown = rows
-            cols = max(1, self._cols)
-            need = len(rows)
-            # reaproveita os cartoes ja criados (rapido ao trocar de filtro)
-            while len(self.cards) < need:
-                card = AchievementCard(self.inner, {"done": True, "ratio": 1, "max": 1, "current": 1,
-                                                    "name": "", "dlc_labels": [], "source": "",
-                                                    "unlocked_at": 0, "plan_kind": "nenhum"},
-                                       self.on_plan, self.on_select)
-                self.cards.append(card)
-            for i, card in enumerate(self.cards):
-                if i < need:
-                    card.row = rows[i]
-                    card.grid(row=i // cols, column=i % cols, sticky="ew", padx=(10, 4), pady=GAP // 2)
-                    card.redraw()
-                elif card.winfo_manager():
-                    card.grid_forget()
-            # Sem update_idletasks: medir a grelha aqui dentro puxava eventos
-            # <Configure> a meio do callback e, com o ecra a redimensionar, o
-            # Tcl ficava a processar geometria para sempre. O _settle acerta a
-            # scrollregion no ciclo seguinte, quando a grelha ja assentou.
-            self._forget_far_cards()
-            for c in range(12):
-                self.inner.grid_columnconfigure(c, weight=1 if c < cols else 0)
-            if need == 0:
-                self.empty.configure(text="Nada nesta vista — experimenta outro filtro.")
-                self.empty.place(relx=0.5, rely=0.3, anchor="center")
-            else:
-                self.empty.place_forget()
+        rows = self._visible()
+        self._rows_shown = rows
+        need = len(rows)
+        cols = max(1, self._cols)
+        if self._cards_after is not None:
+            try:
+                self.after_cancel(self._cards_after)
+            except Exception:
+                pass
+            self._cards_after = None
+        self._cards_pendentes = set()
+        for card in self.cards:
+            if card is not None and card.winfo_manager():
+                card.grid_forget()
+        if len(self.cards) > need:
+            for card in self.cards[need:]:
+                if card is not None:
+                    try:
+                        card.destroy()
+                    except tk.TclError:
+                        pass
+            del self.cards[need:]
+        for c in range(12):
+            self.inner.grid_columnconfigure(c, weight=1 if c < cols else 0)
+        # As linhas sem cartao continuam a reservar a altura. Sem isto, ao
+        # rolar para o meio as linhas de cima colapsavam e os cartoes ficavam
+        # fora da area do frame (a lista aparecia vazia).
+        linhas = (need + cols - 1) // cols
+        antes = getattr(self, "_linhas_grid", 0)
+        for r in range(linhas):
+            self.inner.grid_rowconfigure(r, minsize=CARD_H + GAP)
+        for r in range(linhas, antes):
+            self.inner.grid_rowconfigure(r, minsize=0)
+        self._linhas_grid = linhas
+        if need == 0:
+            self.empty.configure(text="Nada nesta vista — experimenta outro filtro.")
+            self.empty.place(relx=0.5, rely=0.3, anchor="center")
             self.canvas.yview_moveto(0)
-            self.canvas.configure(scrollregion=self.canvas.bbox("all"))
-        finally:
-            self._laying = False
-        self.after_idle(self._settle)
+            self._settle()
+            return
+        self.empty.place_forget()
+        self._band = None
+        self._settle()
+        self._ensure_near_cards()
+        self._forget_far_cards()
+        self.canvas.yview_moveto(0)
+        # A primeira passagem desenha antes de a grelha ter largura definitiva;
+        # esta repeticao, ja com a geometria assente, acerta os cartoes visiveis
+        # sem o custo de um <Configure> por cartao.
+        self.after_idle(self._redraw_visiveis)
+
+    def _redraw_visiveis(self):
+        for idx in range(*self._card_band((0, 1))):
+            if idx < len(self.cards) and self.cards[idx] is not None \
+                    and self.cards[idx].winfo_manager():
+                self.cards[idx].redraw()
 
     def _settle(self):
-        """Acerta a area rolavel depois de o Tk assentar a geometria da grelha."""
+        """Altura total da lista, mesmo com os cartoes distantes por criar."""
         if not self.winfo_exists():
             return
-        self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+        rows = len(getattr(self, "_rows_shown", ()))
+        cols = max(1, self._cols)
+        linhas = max(1, (rows + cols - 1) // cols)
+        altura = max(1, linhas * (CARD_H + GAP))
+        largura = max(1, self.canvas.winfo_width())
+        self.canvas.configure(scrollregion=(0, 0, largura, altura))
 
     def refresh_text(self, text):
         self.source_lbl.configure(text=text)
+        if self.snapshot is None:
+            self.empty.configure(text="Sem dados de conquistas neste PC.")
+

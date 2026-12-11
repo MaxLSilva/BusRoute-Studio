@@ -52,7 +52,7 @@ ACHIEVEMENTS = [
     {'k': 'st_mass', 'n': 'Mass-to-donte', 'd': 'Entrega pelo menos 195 toneladas de cargas sobre-dimensionadas em 3 trabalhos consecutivos.', 'g': 2, 'p': 0, 'dlc': ['st']},
     {'k': 'hc_firstjob', 'n': 'É tempo de Transportar Cargas Pesadas', 'd': 'Entrega a primeira Carga Pesada.', 'g': 3, 'p': 0, 'dlc': ['hc']},
     {'k': 'hc_threeperf', 'n': 'Mantém a Calma e Transporta Cargas Pesadas', 'd': 'Completa uma entrega perfeita (sem danos, sem multas e entrega a tempo) para 3 cargas do conjunto de cargas pesadas.', 'g': 3, 'p': 3, 'dlc': ['hc']},
-    {'k': 'hc_1000xps', 'n': 'De Certeza Que o Consegues Estacionar!', 'd': 'Ganha 1,000 XP por estacionar em entregas do Pacote de Carga Pesada.', 'g': 3, 'p': 1000, 'dlc': ['hc']},
+    {'k': 'hc_1000xps', 'n': 'De Certeza Que o Consegues Estacionar!', 'd': 'Ganha 1 000 XP por estacionar em entregas do Pacote de Carga Pesada.', 'g': 3, 'p': 1000, 'dlc': ['hc']},
     {'k': 'hc_250t5jobs', 'n': 'Sem Trabalho, Não Há Glória', 'd': 'Entrega um total de 250 tons de carga em 5 trabalhos consecutivos.', 'g': 3, 'p': 5, 'dlc': ['hc']},
     {'k': 'hc_allcargos', 'n': 'Pensei Que Isto Era Pesado?!', 'd': 'Completa entregas de pelo menos 8 cargas únicas do Pacote de Cargas Pesadas.', 'g': 3, 'p': 8, 'dlc': ['hc']},
     {'k': 'fr_visit_cities', 'n': 'Boa Viagem!', 'd': 'Descobre pelo menos 20 cidades Francesas.', 'g': 4, 'p': 20, 'dlc': ['dlc_fr']},

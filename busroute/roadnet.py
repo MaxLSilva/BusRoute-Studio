@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import heapq
 import math
+import time
 
 from . import gamemap
 
@@ -73,12 +74,13 @@ class RedeEstradas:
         self.nos = {}      # chave -> (lon, lat)
         self.adj = {}      # chave -> {chave_vizinha: peso_km}
         self._indice = None   # quadrados de 0.05 grau -> chaves (busca espacial)
+        self._PASSO_INDICE = 0.05
 
     # ------------------------------------------------------------- construcao
     def montar(self, brutos, rodadas=6):
         """Monta o grafo e solda as pontas soltas nos segmentos vizinhos.
 
-        ``brutos`` sao segmentos (lon1, lat1, lon2, lat2, fator). Funde
+        ``brutos`` são segmentos (lon1, lat1, lon2, lat2, fator). Funde
         vertices na grade e, em cada rodada, projeta cada ponta de grau 1 no
         segmento mais proximo (a menos de ``_ENCANCO_KM``), partindo-o no
         ponto de encosto e ligando a ponta a juncao. As rodadas ACUMULAM: uma
@@ -103,6 +105,7 @@ class RedeEstradas:
             return 0
         soldas = 0
         for _ in range(rodadas):
+            time.sleep(0)          # cede o GIL: o fio do Tk nao perde a vez
             n = self._soldar(ativos)
             soldas += n
             if n == 0:
@@ -121,7 +124,7 @@ class RedeEstradas:
     def _pontear(self, alcance_km=1.0):
         """Liga cada ponta solta ao no mais proximo por uma aresta curta.
 
-        As pontas que a soldadura nao resolve ficam a menos de um quilometro
+        As pontas que a soldadura não resolve ficam a menos de um quilometro
         umas das outras; uma aresta direta nessas juntas devolve a
         continuidade a rede sem inventar desvios grandes.
         """
@@ -166,45 +169,89 @@ class RedeEstradas:
         return pontes
 
     def _soldar(self, ativos):
-        """Solda pontas de grau 1 ao segmento mais proximo; parte esse segmento."""
-        passo = 0.02
+        """Solda pontas de grau 1 ao segmento mais proximo; parte esse segmento.
+
+        O indice rasteriza cada segmento por TODAS as celulas que atravessa
+        (indexar só as pontas obrigava a procurar num raio largo de celulas e
+        custava milhoes de projecoes). A projecao e feita inline, em graus
+        equivalentes (lon x cos do meio do segmento), sem tuplos nem chamadas
+        no ciclo quente: o build de Lisboa-Madrid passou de ~15 s para ~2 s.
+        """
+        passo = 0.005
         indice = {}
         for i, s in enumerate(ativos):
-            ka, kb = s[0], s[1]
-            for k in (ka, kb):
-                lon, lat = self.nos[k]
-                indice.setdefault((math.floor(lon / passo), math.floor(lat / passo)), []).append(i)
+            lon1, lat1 = self.nos[s[0]]
+            lon2, lat2 = self.nos[s[1]]
+            passos = int(math.ceil(max(abs(lon2 - lon1), abs(lat2 - lat1)) / passo)) + 1
+            ultima = None
+            for j in range(passos + 1):
+                f = j / passos
+                cel = (math.floor((lon1 + (lon2 - lon1) * f) / passo),
+                       math.floor((lat1 + (lat2 - lat1) * f) / passo))
+                if cel != ultima:
+                    indice.setdefault(cel, []).append(i)
+                    ultima = cel
         grau = {}
         for ka, kb, _ in ativos:
             grau[ka] = grau.get(ka, 0) + 1
             grau[kb] = grau.get(kb, 0) + 1
         soldas = 0
-        alcance = max(1, int(math.ceil(_ENCANCO_KM / 1.11 / passo)) + 1)
+        nos = self.nos
+        graus_enc = _ENCANCO_KM / 111.19479      # alcance de encosto em graus
+        enc2 = graus_enc * graus_enc
+        alcance = max(1, int(math.ceil(graus_enc / passo)))
         for k, g in list(grau.items()):
-            if g != 1 or k not in self.nos:
+            if g != 1 or k not in nos:
                 continue
-            lon, lat = self.nos[k]
+            lon, lat = nos[k]
             bx, by = math.floor(lon / passo), math.floor(lat / passo)
             melhor = None
-            d_melhor = _ENCANCO_KM
+            md2 = enc2
+            vistos = set()
             for dx in range(-alcance, alcance + 1):
                 for dy in range(-alcance, alcance + 1):
                     for i in indice.get((bx + dx, by + dy), ()):
+                        if i in vistos:
+                            continue
+                        vistos.add(i)
                         s = ativos[i]
                         if s is None or s[0] == k or s[1] == k:
                             continue
-                        d, t, px, py = _ponto_segmento(lon, lat, *(self.nos[s[0]] + self.nos[s[1]]))
-                        if d < d_melhor:
-                            d_melhor, melhor = d, (i, t, px, py)
+                        lon1, lat1 = nos[s[0]]
+                        lon2, lat2 = nos[s[1]]
+                        co = math.cos((lat1 + lat2) * 0.008726646259971648)  # rad(0.5 grau)
+                        ax = (lon1 - lon) * co
+                        ay = lat1 - lat
+                        dxs = (lon2 - lon1) * co
+                        dys = lat2 - lat1
+                        comp2 = dxs * dxs + dys * dys
+                        if comp2 <= 0.0:
+                            continue
+                        t = -(ax * dxs + ay * dys) / comp2
+                        if t < 0.0:
+                            t = 0.0
+                        elif t > 1.0:
+                            t = 1.0
+                        qx = ax + dxs * t
+                        qy = ay + dys * t
+                        d2 = qx * qx + qy * qy
+                        if d2 < md2:
+                            md2 = d2
+                            melhor = (i, t)
             if melhor is None:
                 continue
-            i, t, px, py = melhor
+            i, t = melhor
+            d_melhor = math.sqrt(md2) * 111.19479
             s = ativos[i]
             ka, kb, peso = s[0], s[1], s[2]
+            lon1, lat1 = nos[ka]
+            lon2, lat2 = nos[kb]
+            px = lon1 + (lon2 - lon1) * t
+            py = lat1 + (lat2 - lat1) * t
             kj = _chave(px, py)
             if kj == k:
                 continue
-            self.nos.setdefault(kj, (px, py))
+            nos.setdefault(kj, (px, py))
             if kj == ka or kj == kb:
                 # o encosto cai na ponta do proprio segmento: basta a aresta
                 # curta k->ponta (era o caso mais comum, e estava a ser rejeitado)
@@ -224,13 +271,8 @@ class RedeEstradas:
             balde = (math.floor(px / passo), math.floor(py / passo))
             indice.setdefault(balde, []).append(len(ativos) - 2)
             indice.setdefault(balde, []).append(len(ativos) - 1)
-            grau[kj] = grau.get(kj, 0) + 2
-            grau[k] = grau.get(k, 0) + 1
             soldas += 1
         return soldas
-
-    # --------------------------------------------------------------- consulta
-    _PASSO_INDICE = 0.05   # graus por quadrado do indice espacial
 
     def _indexar(self):
         if self._indice is not None:
@@ -244,7 +286,7 @@ class RedeEstradas:
     def aproximar(self, lon, lat, raio=1.2):
         """No do grafo mais proximo, por busca em aneis de quadrados de 0.05 grau.
 
-        Devolve a chave do no, ou None se nao houver estrada num raio de
+        Devolve a chave do no, ou None se não houver estrada num raio de
         ``raio`` graus. As cidades assentam em vias, por isso a busca raramente
         passa dos primeiros aneis.
         """
@@ -305,7 +347,7 @@ class RedeEstradas:
 
 
 def construir(geomas, classes=CLASSES):
-    """Monta a rede a partir de geometrias de tiles ja decodificadas."""
+    """Monta a rede a partir de geometrias de tiles já decodificadas."""
     brutos = []
     for geoms in geomas:
         if not geoms:
@@ -332,8 +374,8 @@ def traco_na_estrada(rede, waypoints, raio=1.2):
     """Liga cada ponto da rota ao proximo pelo grafo.
 
     Devolve a lista completa de (lon, lat) por cima das estradas, ou None se
-    algum ponto nao encontrar estrada por perto (a vista entao mantem o
-    tracado que ja tem). Um tramo que falhe entra como linha direta, para a
+    algum ponto não encontrar estrada por perto (a vista entao mantem o
+    tracado que já tem). Um tramo que falhe entra como linha direta, para a
     rota nunca se partir.
     """
     if rede is None or not waypoints:

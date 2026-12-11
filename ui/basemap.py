@@ -83,7 +83,7 @@ def _toca_caixa(anel, lon0, lat0, lon1, lat1):
 
 
 def _toca_vista(xy, x0, y0, x1, y1):
-    """Algum ponto dentro da caixa (com margem) em pontos de ecra?"""
+    """Algum ponto dentro da caixa (com margem) em pontos de ecrã?"""
     for i in range(0, len(xy), 2):
         x, y = xy[i], xy[i + 1]
         if x0 <= x <= x1 and y0 <= y <= y1:
@@ -92,10 +92,10 @@ def _toca_vista(xy, x0, y0, x1, y1):
 
 
 def _quebra_saltos(xy, passo):
-    """Parte uma polyline nos segmentos seguidos que nao tenham saltos.
+    """Parte uma polyline nos segmentos seguidos que não tenham saltos.
 
     Um "salto" e um segmento mais longo do que a vista: nos tiles de escala
-    de pais ha aneis que ligam pontos distantes da Europa num traco so, e o
+    de pais ha aneis que ligam pontos distantes da Europa num traco só, e o
     Tk desenhava-os como linhas rectas por cima do mapa.
     """
     n = len(xy) // 2
@@ -122,7 +122,7 @@ def _quebra_saltos(xy, passo):
 
 
 def _ring_len_segmentos(xy):
-    """Comprimento (graus) de uma polyline ja em pontos de ecra?"""
+    """Comprimento (graus) de uma polyline já em pontos de ecrã?"""
     total = 0.0
     for i in range(2, len(xy), 2):
         total += math.hypot(xy[i] - xy[i - 2], xy[i + 1] - xy[i - 1])
@@ -130,10 +130,10 @@ def _ring_len_segmentos(xy):
 
 
 def _flat_paths(cuts):
-    """Junta varios trocos num unico caminho de pontos para um so item do Tk.
+    """Junta varios trocos num unico caminho de pontos para um só item do Tk.
 
-    Entre trocos repete-se o ultimo ponto: o Tk nao desenha segmentos de
-    comprimento zero, logo as linhas nao saltam de um troco para outro.
+    Entre trocos repete-se o ultimo ponto: o Tk não desenha segmentos de
+    comprimento zero, logo as linhas não saltam de um troco para outro.
     """
     flat = []
     for cut in cuts:
@@ -146,11 +146,11 @@ def _flat_paths(cuts):
 
 
 class _Lote:
-    """Abre um lote de comandos de canvas (um so envio ao Tk no fim).
+    """Abre um lote de comandos de canvas (um só envio ao Tk no fim).
 
     O Tkinter manda cada create_* numa chamada propria ao interpretador Tcl e
     espera resposta: 600 itens de uma vez custavam mais de segundo. Dentro do
-    lote, os create_* vao sem esperar resposta, e o Tk devolve nomes pelo pixmap
+    lote, os create_* vão sem esperar resposta, e o Tk devolve nomes pelo pixmap
     dos itens.
 
     Todo comando que devolva um valor (itemcget, coords, find_withtag...) tem
@@ -181,7 +181,7 @@ class _Lote:
 
 
 def _disco(x, y, r, lados=10):
-    """Vertices de um pequeno circulo (as bolhas nao precisam de ser ovais)."""
+    """Vertices de um pequeno circulo (as bolhas não precisam de ser ovais)."""
     pts = []
     for k in range(lados):
         a = 2.0 * math.pi * k / lados
@@ -265,8 +265,8 @@ def _ring_size(ring):
 def _clip_line(xy, x0, y0, x1, y1):
     """Corta a polyline ao rectangulo visivel: lista de segmentos continuos.
 
-    Cada troco que entra no ecra e devolvido separado e vai buscar o ultimo
-    ponto de fora de cada lado. Sem isto os tracos de fora do ecra acabavam
+    Cada troco que entra no ecrã e devolvido separado e vai buscar o ultimo
+    ponto de fora de cada lado. Sem isto os tracos de fora do ecrã acabavam
     todos colados ao bordo e desenhavam linhas rectas por cima do mapa.
     """
     if x0 > x1:
@@ -499,7 +499,7 @@ class BaseMap(tk.Canvas):
         """Marca quando a proxima vista nova vai buscar tiles ao disco.
 
         Entre dois redesenhos nada muda e o Tk paga cada pedido; mas a primeira
-        vista depois de abrir o mapa esperava 240 ms com o ecra vazio. Por isso
+        vista depois de abrir o mapa esperava 240 ms com o ecrã vazio. Por isso
         a demora e curta enquanto faltam tiles para desenhar e cresce depois.
         """
         if self._base_repush is not None:
@@ -527,7 +527,7 @@ class BaseMap(tk.Canvas):
     def _simplifica(self, pontos, x0, y0, x1, y1, meia, recortar=True):
         """Pontos sem os que distam menos de 1 px do anterior.
 
-        Com ``recortar`` falso nao se descartam os vertices fora da vista: num
+        Com ``recortar`` falso não se descartam os vertices fora da vista: num
         poligono isso cortava o anel em arcos soltos e o Tk fechava cada arco
         com uma aresta inventada (as cunhas azuis do mar).
         """
@@ -554,11 +554,11 @@ class BaseMap(tk.Canvas):
 
         O water.geojson tem uma unica feicao com 285 aneis: o mar do mundo e,
         como buracos, as ilhas e os continentes. Como poligonos do Tk os aneis
-        nao tem furos e o mar tapava a Europa. Pinta-se uma mascara de 1 bit
+        não tem furos e o mar tapava a Europa. Pinta-se uma mascara de 1 bit
         (o XOR alterna agua e terra a cada anel, tal como o canvas do site faz
-        com o par/impar) e a mascara vai para o canvas como uma imagem so.
+        com o par/impar) e a mascara vai para o canvas como uma imagem só.
 
-        Devolve (imagem, largura, altura) ou None se a vista nao tem mar.
+        Devolve (imagem, largura, altura) ou None se a vista não tem mar.
         """
         if Image is None:
             return None
@@ -610,9 +610,9 @@ class BaseMap(tk.Canvas):
     def _draw_land(self, w, h):
         """Terra firme tal como o site a pinta.
 
-        O servico de tiles da HaulMP nao tem poligonos de continentes: os tiles
+        O servico de tiles da HaulMP não tem poligonos de continentes: os tiles
         de zoom baixo (3 a 6) trazem apenas as vias a escala de pais, que no
-        servico fazem de silhueta da terra firme. Sao essas que se desenham aqui
+        servico fazem de silhueta da terra firme. São essas que se desenham aqui
         como mancha, por baixo da agua, das fronteiras e das estradas.
 
         """
@@ -671,7 +671,7 @@ class BaseMap(tk.Canvas):
         self._land_falhas = 0
 
     def _drop_land(self):
-        """Apaga a mancha do jogo (o mar do site ja a substitui)."""
+        """Apaga a mancha do jogo (o mar do site já a substitui)."""
         for item in self._land_items:
             try:
                 self.delete(item)
@@ -683,10 +683,10 @@ class BaseMap(tk.Canvas):
     def _land_mancha(self, tiles, zoom, x0, y0, x1, y1):
         """Mancha de terra: cada troco de via um poligono com espessura.
 
-        A silhueta e o fundo do mapa: o servico nao tem poligonos de
-        continentes, so as vias a escala de pais. Desenhadas com cor de terra,
+        A silhueta e o fundo do mapa: o servico não tem poligonos de
+        continentes, só as vias a escala de pais. Desenhadas com cor de terra,
         debaixo da agua e das fronteiras, dao o mapa do site. Cada troco vai
-        num item proprio (ligados num so, os fins de um uniam-se ao inicio do
+        num item proprio (ligados num só, os fins de um uniam-se ao inicio do
         seguinte e o Tk enchia de cunhas o espaco entre eles).
         """
         proj = self._proj
@@ -819,7 +819,7 @@ class BaseMap(tk.Canvas):
 
         Cobre o Canada e os Estados Unidos, por isso os graus contam sozinhos:
         era o tecto de 34..64 (a Europa) que cortava a base do mapa e fazia a
-        camada das estradas crescer para fora do sitio certo do canvas.
+        camada das estradas crescer para fora do sítio certo do canvas.
         """
         if lon1 - lon0 > 46.0:
             mid = (lon0 + lon1) / 2.0
@@ -846,7 +846,7 @@ class BaseMap(tk.Canvas):
     def _terreno_zoom(self):
         """Zoom dos poligonos estaticos (agua e fronteiras), como o site.
 
-        O estilo do site usa os tiles ate ao zoom 9 (+-0,7 graus por tile) e o
+        O estilo do site usa os tiles até ao zoom 9 (+-0,7 graus por tile) e o
         GeoJSON da agua e das fronteiras para o resto: e o que da o desenho da
         Europa com a costa e os lagos, sem dezenas de tiles.
         """
@@ -1172,7 +1172,7 @@ class BaseMap(tk.Canvas):
     def _raise_layers(self):
         """Mantem veiculos/cidades por cima das estradas vindas dos tiles.
 
-        Os itens da base sao criados a cada reforco de tiles; sem isto cada
+        Os itens da base são criados a cada reforco de tiles; sem isto cada
         actualizacao do mapa ficava por baixo das estradas.
         """
         try:
@@ -1187,7 +1187,7 @@ class BaseMap(tk.Canvas):
     def sync_live(self):
         """Desenha a camada de veiculos se houver dados novos (chamado no _tick).
 
-        Aqui so se mexe no pino do jogador (duas formas); apagar e redesenhar
+        Aqui só se mexe no pino do jogador (duas formas); apagar e redesenhar
         as 238 cidades a cada segundo custava mais do que o proprio mapa.
         """
         if not self._live_dirty:
@@ -1356,7 +1356,7 @@ class BaseMap(tk.Canvas):
     def _clear_hover(self):
         """Some com o tooltip sempre, mesmo que o estado diga que nada mudou.
 
-        (Antes so limpava quando havia cidade/jogador marcado: se o evento de
+        (Antes só limpava quando havia cidade/jogador marcado: se o evento de
         sair se perdia, o nome do jogador ficava "colado" no mapa.)
         """
         self._hover_city = None
@@ -1423,7 +1423,7 @@ class BaseMap(tk.Canvas):
         self._raise_layers()
 
     def _draw_base_markers(self, w, h):
-        """Pontos de cidade vindos dos tiles, discretos, so a meio/baixo zoom."""
+        """Pontos de cidade vindos dos tiles, discretos, só a meio/baixo zoom."""
         if not self.show_roads or not self._base_roads_ready():
             return
         sel = self.selected
@@ -1487,7 +1487,7 @@ class BaseMap(tk.Canvas):
 
         Com centenas de jogadores, um item por veiculo custa dezenas de ms a
         cada actualizacao. Acima de 110 veiculos visiveis a camada passa a
-        agregar por celula de ecra (bolhas com o numero), o que mantem o custo
+        agregar por celula de ecrã (bolhas com o numero), o que mantem o custo
         baixo sem esconder ninguem; ao aproximar, os veiculos individuais
         voltam a aparecer.
         """
@@ -1626,7 +1626,7 @@ class BaseMap(tk.Canvas):
                                      font=T.font(6.5, "bold"), tags="live")
 
     def _live_signature(self):
-        """Resumo do que se ve: se nao mudar, o Tk nao precisa de repintar nada."""
+        """Resumo do que se ve: se não mudar, o Tk não precisa de repintar nada."""
         w, h = self.winfo_width(), self.winfo_height()
         try:
             step = max(1, int(round(self._ppd / 6.0)))   # ~1 px por unidade
@@ -1642,7 +1642,7 @@ class BaseMap(tk.Canvas):
             return None
 
     def _vehicle_poly(self, x, y, half_w, half_l, heading):
-        """Caminho do simbolo do veiculo no ecra (frente = sentido do movimento)."""
+        """Caminho do simbolo do veiculo no ecrã (frente = sentido do movimento)."""
         if heading is None:
             return (x - half_w, y - half_l, x + half_w, y - half_l,
                     x + half_w, y + half_l, x - half_w, y + half_l)
@@ -1664,10 +1664,10 @@ class BaseMap(tk.Canvas):
     def _polys(self, shapes, atomic=False, **kw):
         """Desenha varios simbolos; devolve os itens criados.
 
-        Os simbolos minuciosos (veiculos) nao podem ir num unico item: o Tk
+        Os simbolos minuciosos (veiculos) não podem ir num unico item: o Tk
         fecha o contorno de cada sub-caminho com uma linha do ultimo vertice ao
         primeiro, o que ligava a cauda dum veiculo ao veiculo seguinte. Esses
-        vao um a um; so os poligonos convexos (setas dos eventos) sao unidos num
+        vão um a um; só os poligonos convexos (setas dos eventos) são unidos num
         unico item, que e o que mantem centenas de marcadores a correr soltos.
         """
         if not shapes:
@@ -1685,7 +1685,7 @@ class BaseMap(tk.Canvas):
         return [self.create_polygon(*flat, **kw)]
 
     def _draw_cities(self, w, h, only=None):
-        """Cidades e etiquetas; only limita o desenho (o sync_live so refaz o pino)."""
+        """Cidades e etiquetas; only limita o desenho (o sync_live só refaz o pino)."""
         order = {cid: i + 1 for i, cid in enumerate(self.highlight)}
         placed = {}
         font_big = T.font(8, "bold")

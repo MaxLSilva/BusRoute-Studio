@@ -231,13 +231,13 @@ def plan_job(origin, dest, truck_id="scania_r", trailer_id="curtainsider",
             warnings.append(("info", "Dimensoes %.1f x %.1f x %.1f m: verifica alturas de pontes e "
                                      "linhas eletricas no percurso." % (lon, wid, hei)))
     if job_type == "quick":
-        warnings.append(("info", "Quick Job: o camiao e o reboque sao da empresa e o combustivel, "
-                                 "as portagens e as reparacoes vao por conta dela."))
+        warnings.append(("info", "Quick Job: o camiao e o reboque são da empresa e o combustivel, "
+                                 "as portagens e as reparacoes vão por conta dela."))
     if job_type == "freight":
         warnings.append(("info", "Freight Market: vais com o teu camiao e o reboque da empresa. "
                                  "O GPS leva-te a empresa para engatar."))
     if job_type == "cargo" and not own_trailer:
-        warnings.append(("bad", "Cargo Market so aceita reboque proprio: liga Reboque proprio "
+        warnings.append(("bad", "Cargo Market só aceita reboque proprio: liga Reboque proprio "
                                 "ou escolhe Freight Market."))
     if not allowed:
         warnings.append(("bad", why))
